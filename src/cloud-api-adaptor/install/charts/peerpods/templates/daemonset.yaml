@@ -106,6 +106,11 @@ spec:
           name: gcp-wif-token
           readOnly: true
 {{- end }}
+{{- if include "peerpods.hasProviderConfiglist" . }}
+        - mountPath: /etc/config/caa/{{ .Values.provider }}
+          name: config-volume
+          readOnly: true
+{{- end }}
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       nodeSelector:
@@ -183,4 +188,9 @@ spec:
               audience: "{{ .Values.gcp.workloadIdentityFederation.workloadPool }}"
               expirationSeconds: 3600
               path: token
+{{- end }}
+{{- if include "peerpods.hasProviderConfiglist" . }}
+      - name: config-volume
+        configMap:
+          name: configlist
 {{- end }}
