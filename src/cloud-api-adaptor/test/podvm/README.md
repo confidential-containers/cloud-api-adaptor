@@ -23,7 +23,7 @@ Repeat a test to investigate intermittent failures:
 ```sh
 TEST_PODVM_IMAGE=podvm/build/podvm-ubuntu-amd64.qcow2 \
 TEST_PODVM_COUNT=20 TEST_PODVM_TIMEOUT=30m \
-RUN_TESTS=TestPodVM/SystemdServices/AttestationAgent make test-podvm
+RUN_TESTS=TestDebugPodVM/SystemdServices/AttestationAgent make test-podvm
 ```
 
 The test injects an ephemeral SSH key through a systemd VM credential. Hence
