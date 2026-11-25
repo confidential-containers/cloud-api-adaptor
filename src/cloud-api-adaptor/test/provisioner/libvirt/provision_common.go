@@ -18,8 +18,12 @@ import (
 
 	pv "github.com/confidential-containers/cloud-api-adaptor/src/cloud-api-adaptor/test/provisioner"
 	log "github.com/sirupsen/logrus"
+	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"libvirt.org/go/libvirt"
 	"libvirt.org/go/libvirtxml"
+	"sigs.k8s.io/e2e-framework/klient/k8s/resources"
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 )
 
@@ -438,24 +442,57 @@ func (l *LibvirtInstallChart) createSSHKeySecret(ctx context.Context, cfg *envco
 		return nil
 	}
 
+	client := cfg.Client()
+
 	// Create namespace first if it doesn't exist
-	if err := pv.CreateAndWaitForNamespace(ctx, cfg.Client(), l.Helm.Namespace); err != nil {
+	if err := pv.CreateAndWaitForNamespace(ctx, client, l.Helm.Namespace); err != nil {
 		return fmt.Errorf("failed to create Namespace: %w", err)
 	}
 
-	// TODO rewrite this to use go's k8s framework once stable
-	args := []string{
-		"create", "secret", "generic", secretName,
-		"--from-file=id_rsa=" + sshKeyPath,
-		"-n", l.Helm.Namespace,
-	}
-	cmd := exec.Command("kubectl", args...)
-	cmd.Env = append(os.Environ(), "KUBECONFIG="+cfg.KubeconfigFile())
-	stdoutStderr, err := cmd.CombinedOutput()
-	log.Tracef("%v, output: %s", cmd, stdoutStderr)
+	keyData, err := os.ReadFile(sshKeyPath)
 	if err != nil {
-		return fmt.Errorf("failed to create ssh-key-secret: %w, output: %s", err, string(stdoutStderr))
+		return fmt.Errorf("failed to read ssh key file %s: %w", sshKeyPath, err)
 	}
-	log.Infof("Created ssh-key-secret from %s", sshKeyPath)
+
+	if err := upsertSSHKeySecret(ctx, client.Resources(), l.Helm.Namespace, secretName, keyData); err != nil {
+		return fmt.Errorf("failed to apply ssh-key-secret: %w", err)
+	}
+
+	log.Infof("Applied ssh-key-secret from %s", sshKeyPath)
+	return nil
+}
+
+// upsertSSHKeySecret creates the ssh key secret, or replaces the data of an
+// existing secret with the same name and namespace. It is intentionally not a
+// generic upsert: labels, annotations and stringData of an existing secret are
+// not preserved or merged.
+func upsertSSHKeySecret(ctx context.Context, res *resources.Resources, namespace, name string, keyData []byte) error {
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: namespace,
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: map[string][]byte{
+			"id_rsa": keyData,
+		},
+	}
+
+	err := res.Create(ctx, secret)
+	if err == nil {
+		return nil
+	}
+	if !k8serrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create: %w", err)
+	}
+
+	existing := &corev1.Secret{}
+	if err := res.Get(ctx, secret.Name, secret.Namespace, existing); err != nil {
+		return fmt.Errorf("get existing: %w", err)
+	}
+	existing.Data = secret.Data
+	if err := res.Update(ctx, existing); err != nil {
+		return fmt.Errorf("update existing: %w", err)
+	}
 	return nil
 }
