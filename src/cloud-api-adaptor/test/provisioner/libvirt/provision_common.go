@@ -7,6 +7,7 @@ package libvirt
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -41,6 +42,7 @@ type LibvirtProvisioner struct {
 	tunnelType       string           // Tunnel Type
 	vxlanPort        string           // VXLAN port number
 	initdata         string           // InitData
+	createdVolumes   []string         // Podvm volumes created by CreateVPC
 }
 
 type LibvirtInstallChart struct {
@@ -198,6 +200,7 @@ func (l *LibvirtProvisioner) CreateVPC(ctx context.Context, cfg *envconf.Config)
 			if _, err = sPool.StorageVolCreateXML(xml, libvirt.STORAGE_VOL_CREATE_PREALLOC_METADATA); err != nil {
 				return err
 			}
+			l.createdVolumes = append(l.createdVolumes, volume)
 		}
 	}
 	return nil
@@ -217,10 +220,48 @@ func (l *LibvirtProvisioner) DeleteCluster(ctx context.Context, cfg *envconf.Con
 	return nil
 }
 
+// DeleteVPC deletes the podvm storage volumes that CreateVPC created.
+//
+// NOTE: the volumes are tracked in memory (createdVolumes), so this only
+// cleans up volumes created by the same LibvirtProvisioner instance. A
+// separate process, such as `provisioner-cli -action=deprovision` run after
+// an earlier `-action=provision`, starts with an empty list and deletes
+// nothing. Supporting that would require persisting which volumes
+// CreateVPC created (for example in a state file) and reloading it here.
 func (l *LibvirtProvisioner) DeleteVPC(ctx context.Context, cfg *envconf.Config) error {
-	// TODO: delete the resources created on CreateVPC() that currently only checks
-	// the Libvirt's storage and network exist.
-	return nil
+	if len(l.createdVolumes) == 0 {
+		return nil
+	}
+
+	sPool, err := l.conn.LookupStoragePoolByName(l.storage)
+	if err != nil {
+		return fmt.Errorf("storage pool '%s' not found: %w", l.storage, err)
+	}
+	defer func() { _ = sPool.Free() }()
+
+	// Only delete the volumes created by CreateVPC, so that pre-existing
+	// volumes are left untouched. Volumes that could not be deleted are kept
+	// in the list so that a later call can retry them.
+	var remaining []string
+	var errs []error
+	for _, volume := range l.createdVolumes {
+		sVol, err := sPool.LookupStorageVolByName(volume)
+		if err != nil {
+			// A volume that no longer exists has already been cleaned up.
+			if !errors.Is(err, libvirt.ERR_NO_STORAGE_VOL) {
+				remaining = append(remaining, volume)
+				errs = append(errs, fmt.Errorf("failed to look up storage volume '%s': %w", volume, err))
+			}
+			continue
+		}
+		if err := sVol.Delete(0); err != nil {
+			remaining = append(remaining, volume)
+			errs = append(errs, fmt.Errorf("failed to delete storage volume '%s': %w", volume, err))
+		}
+		_ = sVol.Free()
+	}
+	l.createdVolumes = remaining
+	return errors.Join(errs...)
 }
 
 func (l *LibvirtProvisioner) GetProperties(ctx context.Context, cfg *envconf.Config) map[string]string {
