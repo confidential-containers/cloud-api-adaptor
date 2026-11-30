@@ -104,7 +104,7 @@ func (p *ibmcloudPowerVSProvider) CreateInstance(ctx context.Context, podName, s
 		KeyPairName: p.serviceConfig.SSHKey,
 		Networks: []*models.PVMInstanceAddNetwork{
 			{
-				NetworkID: &p.serviceConfig.NetworkID,
+				NetworkID: p.serviceConfig.NetworkID,
 			}},
 		Memory:     core.Float64Ptr(memory),
 		Processors: core.Float64Ptr(processors),
