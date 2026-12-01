@@ -167,15 +167,17 @@ func parseFile(path string) (*ast.File, []FlagInfo, error) {
 func parsePackageConstants(dir string, fset *token.FileSet) map[string]string {
 	constants := make(map[string]string)
 
-	pkgs, err := parser.ParseDir(fset, dir, nil, parser.ParseComments)
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		return constants
 	}
 
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			extractConstants(file, constants)
+	for _, path := range paths {
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue
 		}
+		extractConstants(file, constants)
 	}
 
 	return constants

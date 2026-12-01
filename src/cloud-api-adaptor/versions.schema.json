@@ -19,6 +19,7 @@
         "bats",
         "iptables-wrapper",
         "golang",
+        "golangci-lint",
         "kcli",
         "mkosi",
         "protoc",
@@ -36,6 +37,9 @@
           "$ref": "#/$defs/tool"
         },
         "golang": {
+          "$ref": "#/$defs/tool"
+        },
+        "golangci-lint": {
           "$ref": "#/$defs/tool"
         },
         "kcli": {
