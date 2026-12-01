@@ -36,4 +36,4 @@ oci:
     reference: f9cbda4d235b345340bf461e4aaba8c89e841d8d # v4.4.0
   guest-components:
     registry: ghcr.io/confidential-containers/guest-components
-    reference: 095f5c040377b7bce2c42a7d133e27c869010dee
+    reference: e907091f5a25843c4da7ca00fcef5ea9990d8fde
