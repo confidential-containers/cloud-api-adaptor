@@ -112,7 +112,7 @@ func TestShim(t *testing.T) {
 
 	<-srv.Ready()
 
-	clientDone := make(chan error)
+	clientDone := make(chan struct{})
 
 	if os.Getenv("SHIMTEST_USE_REAL_SHIM") != "" {
 		defer close(clientDone)
