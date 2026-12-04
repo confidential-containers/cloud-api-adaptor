@@ -153,6 +153,57 @@ func Test_GetAllPeerPods_BeError(t *testing.T) {
 	assert.False(t, result)
 }
 
+func Test_GetAllPeerPods_IgnoresTerminatedPods(t *testing.T) {
+	tests := []struct {
+		name  string
+		phase corev1.PodPhase
+		cause string
+	}{
+		{name: "completed", phase: corev1.PodSucceeded, cause: "PodCompleted"},
+		{name: "failed", phase: corev1.PodFailed, cause: "PodFailed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("NODE_NAME", "node-name-1")
+			runtimeClass := DefaultCCRuntimeClassName
+			clientset := getFakeClientSetWithParas("pod", "default", "node-name-1", runtimeClass, corev1.ConditionTrue, timeAfter)
+			err := clientset.Tracker().Add(&corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      tt.name + "-pod",
+					Namespace: "default",
+				},
+				Spec: corev1.PodSpec{
+					NodeName:         "node-name-1",
+					RuntimeClassName: &runtimeClass,
+				},
+				Status: corev1.PodStatus{
+					Phase: tt.phase,
+					Conditions: []corev1.PodCondition{
+						{
+							Type:               corev1.PodReady,
+							Status:             corev1.ConditionFalse,
+							Reason:             tt.cause,
+							LastTransitionTime: metav1.Time{Time: timeAfter},
+						},
+					},
+				},
+			})
+			require.NoError(t, err)
+			checker = Checker{
+				Clientset:        clientset,
+				RuntimeclassName: DefaultCCRuntimeClassName,
+				SocketPath:       "",
+			}
+
+			result, err := checker.GetAllPeerPods(timeStart)
+
+			assert.NoError(t, err)
+			assert.True(t, result)
+		})
+	}
+}
+
 func Test_IsSocketOpen_BeOpen(t *testing.T) {
 	socketPath := "/tmp/caa-probe-test-socket.sock"
 	socket, err := net.Listen("unix", socketPath)
