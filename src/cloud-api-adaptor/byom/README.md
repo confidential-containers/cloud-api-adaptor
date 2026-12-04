@@ -93,18 +93,15 @@ If you have existing VMs and want to configure them automatically, follow these 
 
 2. Save your public SSH key at a known path. The BYOM provider will use this key for verification.
 
-3. Run the setup script directly on the VM:
+3. Install [oras](https://oras.land/docs/installation), download the setup script from GHCR, and run it on the VM:
 
 ```bash
-curl -fsSL https://github.com/confidential-containers/cloud-api-adaptor/releases/latest/download/setup-podvm-byom.sh \
-  | sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash
+oras pull ghcr.io/confidential-containers/setup-podvm-byom:latest
+sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash setup-podvm-byom.sh
 ```
 
-> **Tip:** To inspect the script before running it, download it first:
-> ```bash
-> curl -fsSL -o setup-podvm-byom.sh https://github.com/confidential-containers/cloud-api-adaptor/releases/latest/download/setup-podvm-byom.sh
-> sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash setup-podvm-byom.sh
-> ```
+> **Tip:** Inspect `setup-podvm-byom.sh` before running it. To use the script
+> from a specific release, replace `latest` with the release tag.
 
 > **Custom image:** You can build your own binaries image with `make podvm-byom-binaries-image`
 > and pass it via `PODVM_BYOM_BINARIES_IMAGE=<image>:<tag>`.
