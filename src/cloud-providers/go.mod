@@ -31,7 +31,7 @@ require (
 	gopkg.in/yaml.v2 v2.4.0
 	k8s.io/apimachinery v0.37.3
 	k8s.io/client-go v0.37.3
-	libvirt.org/go/libvirt v1.12007.0
+	libvirt.org/go/libvirt v1.12009.0
 	libvirt.org/go/libvirtxml v1.12008.0
 )
 
