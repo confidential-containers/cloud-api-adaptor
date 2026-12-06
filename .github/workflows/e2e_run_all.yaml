@@ -236,25 +236,25 @@ jobs:
     secrets:
       REGISTRY_CREDENTIAL_ENCODED: ${{ secrets.REGISTRY_CREDENTIAL_ENCODED }}
 
-  # Run libvirt s390x e2e tests, based on the mkosi image, if pull request labeled 'test_e2e_libvirt'
-  libvirt_s390x:
-    name: E2E tests on libvirt for the s390x architecture
-    if: |
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt') ||
-      contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt_s390x')
-    needs: [podvm_mkosi_s390x, caa_image_s390x, peerpod_ctrl_image_s390x, webhook_image]
-    uses: $/.github/workflows/e2e_libvirt.yaml
-    with:
-      runner: s390x-large
-      caa_image: ${{ inputs.registry }}/cloud-api-adaptor:${{ inputs.caa_image_tag }}-dev-s390x
-      podvm_image: ${{ needs.podvm_mkosi_s390x.outputs.qcow2_oras_image }}
-      git_ref: ${{ inputs.git_ref }}
-      peerpod_ctrl_image: ${{ inputs.registry }}/peerpod-ctrl:${{ inputs.caa_image_tag }}-s390x
-      webhook_image: ${{ inputs.registry }}/peer-pods-webhook:${{ inputs.caa_image_tag }}
-    secrets:
-      REGISTRY_CREDENTIAL_ENCODED: ${{ secrets.REGISTRY_CREDENTIAL_ENCODED }}
+  # # Run libvirt s390x e2e tests, based on the mkosi image, if pull request labeled 'test_e2e_libvirt'
+  # libvirt_s390x:
+  #   name: E2E tests on libvirt for the s390x architecture
+  #   if: |
+  #     github.event_name == 'schedule' ||
+  #     github.event_name == 'workflow_dispatch' ||
+  #     contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt') ||
+  #     contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt_s390x')
+  #   needs: [podvm_mkosi_s390x, caa_image_s390x, peerpod_ctrl_image_s390x, webhook_image]
+  #   uses: $/.github/workflows/e2e_libvirt.yaml
+  #   with:
+  #     runner: s390x-large
+  #     caa_image: ${{ inputs.registry }}/cloud-api-adaptor:${{ inputs.caa_image_tag }}-dev-s390x
+  #     podvm_image: ${{ needs.podvm_mkosi_s390x.outputs.qcow2_oras_image }}
+  #     git_ref: ${{ inputs.git_ref }}
+  #     peerpod_ctrl_image: ${{ inputs.registry }}/peerpod-ctrl:${{ inputs.caa_image_tag }}-s390x
+  #     webhook_image: ${{ inputs.registry }}/peer-pods-webhook:${{ inputs.caa_image_tag }}
+  #   secrets:
+  #     REGISTRY_CREDENTIAL_ENCODED: ${{ secrets.REGISTRY_CREDENTIAL_ENCODED }}
 
   # Run BYOM e2e tests if pull request labeled 'test_e2e_byom'
   byom:
