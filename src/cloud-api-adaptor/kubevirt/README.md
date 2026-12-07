@@ -10,34 +10,30 @@ Pod VM images can be pulled from public registries such as `quay.io`.
 For example, you can use `quay.io/confidential-containers/podvm-generic-ubuntu-<ARCH>`, where `<ARCH>` represents your KubeVirt cluster architecture (for example, `amd64` or `arm64`).  
 If you are retrieving it from the public registry, you will also need the name of the qcow2 file within the image.  
 Please follow the steps below to identify the filename.  
-You will need a tool capable of handling containers; in this document, we will use Docker as an example.
+You will need a tool capable of handling containers; in this document, we will use Docker as an example. 
 
-1. Pull the image  
-    Pull the image you want to use.
+1.  Pull the image  
+    Pull the image you want to use. Usually, the image is in tar.xz format.  
+    Retrieve it using tools such as the `oras` command.
 
     ```bash
-    docker pull quay.io/confidential-containers/podvm-generic-ubuntu-<ARCH>:<Tag>
+    oras pull quay.io/confidential-containers/podvm-generic-ubuntu-<ARCH>:<Tag>
     ```
 
-2. Save the image  
-    Save the pulled image as a tar file.
+2.  Extract the image  
+    Extract the qcow2 file from the pulled tar.xz file.  
 
     ```bash
-    mkdir <tmpdir>
-    cd <tmpdir>
-    docker save quay.io/confidential-containers/podvm-generic-ubuntu-<ARCH>:<Tag> > saved_image.tar
+    tar xvJpf podvm.tar.xz
     ```
 
-3. Extract the created file  
-    Extract the created tar file.  
-    After extraction, please extract the largest file located under the `blobs/sha256/` directory.  
-    The filename of the extracted file will be the name of the qcow2 file.  
-    Please make a note of this, as it will be used in the following steps.  
+3.  Build and push the image to your own registry  
+    Build a new image with the extracted qcow2 file and push it to your own registry.  
 
     ```bash
-    tar -xvf saved_image.tar
-    cd blobs/sha256
-    tar -xvzf <tarfile>
+    echo -e "FROM scratch\nADD podvm-ubuntu-amd64.qcow2 /disk/" > Dockerfile
+    docker build --platform=linux/amd64 -t <registry>/confidential-containers/podvm-generic-ubuntu-<ARCH>:<Tag> ./
+    docker push <registry>/confidential-containers/podvm-generic-ubuntu-<ARCH>:<Tag>
     ```
 
 You can also build your own Pod VM image by following the steps in [Pod VM README](../podvm/README.md).  
@@ -152,11 +148,14 @@ This section assumes your Kubernetes cluster is already set up and that you have
             resources:
               requests:
                 memory: 4Gi
+            firmware:
+              bootloader:
+                efi:
+                  secureBoot: false
           terminationGracePeriodSeconds: 180
           volumes:
           - containerDisk:
               image: <image name>
-              path: <export qcow2 path>
             name: containerdisk
     status: {}
     ```
@@ -164,20 +163,26 @@ This section assumes your Kubernetes cluster is already set up and that you have
     > **Note**: The Pod VM name specified in the YAML file will not be used; the Provider generates the name internally.  
       Therefore, you may specify any name you like in the YAML file.
 
-3.  Deploy CAA using Helm
+3.  Label Kubernetes worker nodes  
+    Label Kubernetes worker nodes to indicate that it can run the CAA daemon.  
+    If you have already labeled the nodes, you can skip this step.
+
+    ```bash
+    kubectl label node <node-name> node.kubernetes.io/worker=
+    ```
+
+4.  Deploy CAA using Helm
     Deploy CAA to the Kubernetes cluster using the provided Helm chart.  
     The `Makefile` defines a deployment target that uses the `helm install` command. You can deploy CAA with the following command.
 
     ```bash
-    export CLOUD_PROVIDER=kubevirt
-    make deploy
+    make CLOUD_PROVIDER=kubevirt deploy
     ```
     
-4.  Clean up CAA
+5.  Clean up CAA
     After confirming CAA is working correctly, you can clean it up.
 
     ```bash
-    export CLOUD_PROVIDER=kubevirt
     make delete
     ```
  
@@ -185,24 +190,7 @@ This section assumes your Kubernetes cluster is already set up and that you have
 
 Create and run a sample Pod that uses Peer Pod VM on a Kubernetes cluster.
 
-1.  Label Kubernetes worker nodes  
-    Label Kubernetes worker nodes to indicate they can run Pods with the Kata runtime.  
-    This is required to schedule the sample Pod onto worker nodes.
-
-    ```bash
-    kubectl label node <node-name> katacontainers.io/kata-runtime=true
-    ```
-
-2.  Verify that RuntimeClass exists
-    After deploying CAA, verify that the RuntimeClass has been created.
-
-    ```bash
-    kubectl get runtimeclass
-    NAME          HANDLER       AGE
-    kata-remote   kata-remote   <time>
-    ```
-
-3.  Create a YAML file for the sample Pod
+1.  Create a YAML file for the sample Pod
     Create a YAML file for the sample Pod (for example, `busybox.yaml`) with the following content.
 
     ```yaml
@@ -222,21 +210,21 @@ Create and run a sample Pod that uses Peer Pod VM on a Kubernetes cluster.
       runtimeClassName: kata-remote
     ```
 
-4.  Run the sample Pod using the YAML file
+2.  Run the sample Pod using the YAML file
     Apply the YAML file to create the sample Pod on the Kubernetes cluster.
 
     ```bash
     kubectl apply -f busybox.yaml
     ```
 
-5.  Verify the sample Pod is running
+3.  Verify the sample Pod is running
     Check the status of the sample Pod and confirm that it is running correctly.
 
     ```bash
     kubectl get pods busybox -n default
     ```
 
-6.  Stop the sample Pod
+4.  Stop the sample Pod
     After confirming the sample Pod runs correctly, stop it.
 
     ```bash
@@ -260,11 +248,11 @@ And it is assumed that you have already set up a Kubernetes cluster and have the
     -   golang
 
 2.  Label Kubernetes worker nodes  
-    Label Kubernetes worker nodes to indicate they can run Pods with the Kata runtime.    
-    This is required to schedule the sample Pod onto worker nodes.
+    Label Kubernetes worker nodes to indicate that it can run the CAA daemon.  
+    If you have already labeled the nodes, you can skip this step.
 
     ```bash
-    kubectl label node <node-name> katacontainers.io/kata-runtime=true
+    kubectl label node <node-name> node.kubernetes.io/worker=
     ```
 
 3.  Create a Properties File for the e2e Test
@@ -274,8 +262,8 @@ And it is assumed that you have already set up a Kubernetes cluster and have the
     ```properties
     CAA_IMAGE=<image-url>:<tag>
 
-    path_to_kubeconfig="path/to/kubeconfig"
-    path_to_vmconfig="path/to/podvm.yaml"
+    KUBEVIRT_KUBECONFIG_PATH="path/to/kubeconfig"
+    KUBEVIRT_VMCONFIG_PATH="path/to/podvm.yaml"
     ```
 
 4.  Run the e2e Test  

@@ -38,7 +38,7 @@ func NewProviderClient() (*Virtclient, error) {
 
 	virtClient, err := kubecli.GetKubevirtClientFromFlags("", kubeconfigpath)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to create KubeVirt client: %w", err)
+		return nil, fmt.Errorf("failed to create KubeVirt client: %w", err)
 	}
 
 	fmt.Println("Successfully connected to KubeVirt API!")
@@ -51,11 +51,11 @@ func NewKubernetesClient() (*K8sclient, error) {
 	restConfig, err := clientcmd.BuildConfigFromFlags("", kubeconfigpath)
 
 	if err != nil {
-		return nil, fmt.Errorf("Failed to BuildConfigFromFlags: %w", err)
+		return nil, fmt.Errorf("failed to BuildConfigFromFlags: %w", err)
 	}
 	k8sClient, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to create Kubernetes client: %w", err)
+		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
 	}
 	return &K8sclient{client: k8sClient}, nil
 }
@@ -92,7 +92,7 @@ func (c *Virtclient) CreateVM(ctx context.Context, vm *kubevirtv1.VirtualMachine
 
 	createvm, err := c.client.VirtualMachine(vm.Namespace).Create(ctx, vm, metav1.CreateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("Failed to create VirtualMachine: %w", err)
+		return nil, fmt.Errorf("failed to create VirtualMachine: %w", err)
 	}
 	return createvm, nil
 }
@@ -118,7 +118,7 @@ func (c *Virtclient) GetPodVM(ctx context.Context, namespace string, vmname stri
 	})
 
 	if err != nil {
-		return nil, fmt.Errorf("Failed to get VirtualMachineInstance: %w", err)
+		return nil, fmt.Errorf("failed to get VirtualMachineInstance: %w", err)
 	}
 
 	return currentvmi, nil
@@ -128,7 +128,7 @@ func (c *Virtclient) GetPodVM(ctx context.Context, namespace string, vmname stri
 func (c *K8sclient) CreateService(ctx context.Context, namespace string, service *corev1.Service) (*corev1.Service, error) {
 	createservice, err := c.client.CoreV1().Services(namespace).Create(ctx, service, metav1.CreateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("Failed to create Service: %w", err)
+		return nil, fmt.Errorf("failed to create Service: %w", err)
 	}
 	return createservice, nil
 }
@@ -137,7 +137,7 @@ func (c *K8sclient) CreateService(ctx context.Context, namespace string, service
 func (c *Virtclient) GetVM(ctx context.Context, namespace string, targetUID string) (*kubevirtv1.VirtualMachine, error) {
 	vmlist, err := c.client.VirtualMachine(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("Failed to list VMs in Namespace '%s': %w", namespace, err)
+		return nil, fmt.Errorf("failed to list VMs in Namespace '%s': %w", namespace, err)
 	}
 	for _, vm := range vmlist.Items {
 		if string(vm.UID) == targetUID {
@@ -151,7 +151,7 @@ func (c *Virtclient) GetVM(ctx context.Context, namespace string, targetUID stri
 func (c *Virtclient) DeleteVM(ctx context.Context, namespace string, vmname string) error {
 	err := c.client.VirtualMachine(namespace).Delete(ctx, vmname, metav1.DeleteOptions{})
 	if err != nil {
-		return fmt.Errorf("Failed to delete VM: %w", err)
+		return fmt.Errorf("failed to delete VM: %w", err)
 	}
 	return nil
 }
@@ -160,7 +160,7 @@ func (c *Virtclient) DeleteVM(ctx context.Context, namespace string, vmname stri
 func (c *K8sclient) DeleteService(ctx context.Context, namespace string, servicename string) error {
 	err := c.client.CoreV1().Services(namespace).Delete(ctx, servicename, metav1.DeleteOptions{})
 	if err != nil {
-		return fmt.Errorf("Failed to delete Service: %w", err)
+		return fmt.Errorf("failed to delete Service: %w", err)
 	}
 	return nil
 }
@@ -183,7 +183,7 @@ func (c *K8sclient) CreateSecret(ctx context.Context, namespace string, vmname s
 
 	createdSecret, err := c.client.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("Failed to create Secret: %w", err)
+		return nil, fmt.Errorf("failed to create Secret: %w", err)
 	}
 	return createdSecret, nil
 }
@@ -192,7 +192,7 @@ func (c *K8sclient) CreateSecret(ctx context.Context, namespace string, vmname s
 func (c *K8sclient) DeleteSecret(ctx context.Context, namespace string, vmname string) error {
 	err := c.client.CoreV1().Secrets(namespace).Delete(ctx, secretName(vmname), metav1.DeleteOptions{})
 	if err != nil {
-		return fmt.Errorf("Failed to delete Secret: %w", err)
+		return fmt.Errorf("failed to delete Secret: %w", err)
 	}
 	return nil
 }
@@ -201,13 +201,13 @@ func (c *K8sclient) DeleteSecret(ctx context.Context, namespace string, vmname s
 func VMconfigUnmarshal() (*kubevirtv1.VirtualMachine, error) {
 	vmfile, err := os.ReadFile(vmconfigpath)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to read VMfile path=%s: %v", vmconfigpath, err)
+		return nil, fmt.Errorf("failed to read VMfile path=%s: %v", vmconfigpath, err)
 	}
 
 	vm := &kubevirtv1.VirtualMachine{}
 	err = yaml.Unmarshal(vmfile, vm)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to unmarshal VMfile %s: %v", vmconfigpath, err)
+		return nil, fmt.Errorf("failed to unmarshal VMfile %s: %v", vmconfigpath, err)
 	}
 	return vm, nil
 }
@@ -216,13 +216,13 @@ func VMconfigUnmarshal() (*kubevirtv1.VirtualMachine, error) {
 func ServiceconfigUnmarshal(servicefilepath string) (*corev1.Service, error) {
 	servicefile, err := os.ReadFile(servicefilepath)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to read Servicefile path=%s: %v", servicefilepath, err)
+		return nil, fmt.Errorf("failed to read Servicefile path=%s: %v", servicefilepath, err)
 	}
 
 	service := &corev1.Service{}
 	err = yaml.Unmarshal(servicefile, service)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to unmarshal Servicefile %s: %v", servicefilepath, err)
+		return nil, fmt.Errorf("failed to unmarshal Servicefile %s: %v", servicefilepath, err)
 	}
 	return service, nil
 }

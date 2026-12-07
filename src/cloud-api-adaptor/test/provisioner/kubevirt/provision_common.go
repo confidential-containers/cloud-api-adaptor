@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	pv "github.com/confidential-containers/cloud-api-adaptor/src/cloud-api-adaptor/test/provisioner"
-	log "github.com/sirupsen/logrus"
 	"kubevirt.io/client-go/kubecli"
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 )
@@ -26,8 +25,8 @@ type Virtclient struct {
 type KubeVirtProvisioner struct {
 	kubevirtClient *Virtclient
 	Properties     map[string]string
-	serviceConfig  string
 	CaaImage       string
+	PluginImage    string
 }
 
 func expandUser(filePath string) (expandedPath string, err error) {
@@ -50,7 +49,7 @@ func newKubeVirtClient(kubeconfigPath string) (*Virtclient, error) {
 
 	virtClient, err := kubecli.GetKubevirtClientFromFlags("", kubeconfigPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create KubeVirt client: %w", err)
+		return nil, fmt.Errorf("failed to create KubeVirt client: %v", err)
 	}
 
 	return &Virtclient{client: virtClient}, nil
@@ -58,37 +57,35 @@ func newKubeVirtClient(kubeconfigPath string) (*Virtclient, error) {
 
 func NewKubeVirtProvisioner(properties map[string]string) (pv.CloudProvisioner, error) {
 
-	kubeconfigPath, err := expandUser(properties["path_to_kubeconfig"])
+	for k, v := range properties {
+		if strings.HasSuffix(k, "CONFIG_PATH") {
+			expandedPath, err := expandUser(v)
+			if err != nil {
+				return nil, fmt.Errorf("failed to expand path for %s: %v", k, err)
+			}
+			properties[k] = expandedPath
+		}
+	}
+
+	client, err := newKubeVirtClient(properties["KUBEVIRT_KUBECONFIG_PATH"])
 	if err != nil {
-		log.Infof("path_to_kubeconfig Path was not found")
 		return nil, err
 	}
-	properties["path_to_kubeconfig"] = kubeconfigPath
 
-	proPath, err := expandUser(properties["path_to_vmconfig"])
-	if err != nil {
-		log.Infof("path_to_vmconfig Path was not found")
-		return nil, err
-	}
-	properties["path_to_vmconfig"] = proPath
-
-	serPath, err := expandUser(properties["path_to_serviceconfig"])
-	if err != nil {
-		log.Infof("path_to_serviceconfig Path was not found")
-		return nil, err
-	}
-	properties["path_to_serviceconfig"] = serPath
-
-	client, err := newKubeVirtClient(kubeconfigPath)
-	if err != nil {
-		return nil, err
+	println("Properties received by NewKubeVirtProvisioner:")
+	props := make(map[string]string)
+	for k, v := range properties {
+		if strings.HasPrefix(k, "KUBEVIRT_") {
+			props[k] = v
+			println(k, "=", v)
+		}
 	}
 
 	KubeVirtProvs = &KubeVirtProvisioner{
 		kubevirtClient: client,
-		Properties:     properties,
-		serviceConfig:  properties["path_to_serviceconfig"],
+		Properties:     props,
 		CaaImage:       properties["CAA_IMAGE"],
+		PluginImage:    properties["PLUGIN_IMAGE"],
 	}
 	return KubeVirtProvs, nil
 }
@@ -143,6 +140,7 @@ func (p *KubeVirtProvisioner) DeleteVPC(ctx context.Context, cfg *envconf.Config
 func (p *KubeVirtProvisioner) GetProperties(ctx context.Context, cfg *envconf.Config) map[string]string {
 	props := make(map[string]string)
 	props["CAA_IMAGE"] = p.CaaImage
+	props["PLUGIN_IMAGE"] = p.PluginImage
 
 	for k, v := range p.Properties {
 		props[k] = v
@@ -190,23 +188,39 @@ func (o *KubeVirtInstallChart) Configure(ctx context.Context, cfg *envconf.Confi
 	if KubeVirtProvs.CaaImage != "" {
 		// Split the CAA image into name and tag using the last colon as the separator
 		lastColonIndex := strings.LastIndex(KubeVirtProvs.CaaImage, ":")
-		if lastColonIndex == -1 {
-			o.Helm.OverrideValues["image.name"] = KubeVirtProvs.CaaImage
-		} else if lastColonIndex == 0 || lastColonIndex == len(KubeVirtProvs.CaaImage)-1 {
-			return fmt.Errorf("Invalid CAA image format: %s", KubeVirtProvs.CaaImage)
-		} else {
-			o.Helm.OverrideValues["image.name"] = KubeVirtProvs.CaaImage[:lastColonIndex]
-			o.Helm.OverrideValues["image.tag"] = KubeVirtProvs.CaaImage[lastColonIndex+1:]
+
+		if lastColonIndex == -1 || lastColonIndex == 0 || lastColonIndex >= len(KubeVirtProvs.CaaImage)-1 {
+			return fmt.Errorf("invalid CAA image format: %s", KubeVirtProvs.CaaImage)
 		}
+
+		o.Helm.OverrideValues["image.name"] = KubeVirtProvs.CaaImage[:lastColonIndex]
+		o.Helm.OverrideValues["image.tag"] = KubeVirtProvs.CaaImage[lastColonIndex+1:]
+	}
+
+	if KubeVirtProvs.PluginImage != "" {
+
+		// Split the Plugin image into name and tag using the last colon as the separator
+		lastColonIndex := strings.LastIndex(KubeVirtProvs.PluginImage, ":")
+
+		if lastColonIndex == -1 || lastColonIndex == 0 || lastColonIndex >= len(KubeVirtProvs.PluginImage)-1 {
+			return fmt.Errorf("invalid Plugin image format: %s", KubeVirtProvs.PluginImage)
+		}
+		o.Helm.OverrideValues["pluginimage.name"] = KubeVirtProvs.PluginImage[:lastColonIndex]
+		o.Helm.OverrideValues["pluginimage.tag"] = KubeVirtProvs.PluginImage[lastColonIndex+1:]
+
+		o.Helm.OverrideProviderValues["CLOUD_PROVIDER_EXTERNAL_PLUGIN_HASH"] = KubeVirtProvs.Properties["KUBEVIRT_PLUGIN_HASH"]
+		o.Helm.OverrideProviderValues["CLOUD_PROVIDER_EXTERNAL_PLUGIN_PATH"] = KubeVirtProvs.Properties["KUBEVIRT_PLUGIN_PATH"]
+		o.Helm.OverrideProviderValues["ENABLE_CLOUD_PROVIDER_EXTERNAL_PLUGIN"] = KubeVirtProvs.Properties["KUBEVIRT_ENABLE_PLUGIN"]
 	}
 
 	// Override provider values
-	for k, v := range properties {
-		if v != "" {
-			o.Helm.OverrideProviderValues[k] = v
-		}
-	}
+	// for k, v := range properties {
+	// 	if v != "" {
+	// 		o.Helm.OverrideProviderValues[k] = v
+	// 	}
+	// }
 
+	// Copy config files to the helm chart directory
 	dstDir := filepath.Join(o.installDir, "charts", "peerpods", "providers", "kubevirt")
 	if _, err := os.Stat(dstDir); err != nil {
 		if os.IsNotExist(err) {
@@ -218,29 +232,22 @@ func (o *KubeVirtInstallChart) Configure(ctx context.Context, cfg *envconf.Confi
 		}
 	}
 
-	// Copy the kubeconfig and vmconfig to the destination directory
-	kubeconfigSrc := properties["path_to_kubeconfig"]
-	if kubeconfigSrc == "" {
-		return fmt.Errorf("path_to_kubeconfig is not set in properties")
-	}
-	dstPath := filepath.Join(dstDir, filepath.Base(kubeconfigSrc))
-	if err := copyFile(kubeconfigSrc, dstPath); err != nil {
-		return fmt.Errorf("failed to copy path_to_kubeconfig from %s to %s: %w", kubeconfigSrc, dstPath, err)
+	paths := map[string]bool{
+		"KUBEVIRT_KUBECONFIG_PATH":    true,
+		"KUBEVIRT_VMCONFIG_PATH":      true,
+		"KUBEVIRT_SERVICECONFIG_PATH": false,
 	}
 
-	vmconfigSrc := properties["path_to_vmconfig"]
-	if vmconfigSrc == "" {
-		return fmt.Errorf("path_to_vmconfig is not set in properties")
-	}
-	dstPath = filepath.Join(dstDir, filepath.Base(vmconfigSrc))
-	if err := copyFile(vmconfigSrc, dstPath); err != nil {
-		return fmt.Errorf("failed to copy path_to_vmconfig from %s to %s: %w", vmconfigSrc, dstPath, err)
-	}
-
-	if serviceconfigSrc := properties["path_to_serviceconfig"]; serviceconfigSrc != "" {
-		dstPath := filepath.Join(dstDir, filepath.Base(serviceconfigSrc))
-		if err := copyFile(serviceconfigSrc, dstPath); err != nil {
-			return fmt.Errorf("failed to copy path_to_serviceconfig from %s to %s: %w", serviceconfigSrc, dstPath, err)
+	for k, required := range paths {
+		srcPath := properties[k]
+		if srcPath == "" {
+			if required {
+				return fmt.Errorf("%s is not set in properties", k)
+			}
+			continue
+		}
+		if err := copyFile(srcPath, filepath.Join(dstDir, filepath.Base(srcPath))); err != nil {
+			return fmt.Errorf("failed to copy %s from %s to %s: %w", k, srcPath, dstDir, err)
 		}
 	}
 
