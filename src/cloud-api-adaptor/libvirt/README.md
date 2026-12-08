@@ -63,8 +63,8 @@ $ kcli list kube
 +-----------+---------+-----------+-----------------------------------------+
 $ kubectl get nodes
 NAME                 STATUS   ROLES                  AGE     VERSION
-peer-pods-ctlplane-0 Ready    control-plane,master   6m8s    v1.30.0
-peer-pods-worker-0   Ready    worker                 2m47s   v1.30.0
+peer-pods-ctlplane-0 Ready    control-plane,master   6m8s    v1.37.3
+peer-pods-worker-0   Ready    worker                 2m47s   v1.37.3
 ```
 
 # Prepare the Pod VM volume
