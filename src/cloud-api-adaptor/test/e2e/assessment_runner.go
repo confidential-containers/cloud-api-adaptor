@@ -70,6 +70,7 @@ type TestCase struct {
 	deletionWithin              time.Duration
 	expectedInstanceType        string
 	isNydusSnapshotter          bool
+	podvmNames                  []string // PodVMs seen during assess, verified as cleaned up in teardown
 }
 
 func (tc *TestCase) WithConfigMap(configMap *v1.ConfigMap) *TestCase {
@@ -368,8 +369,10 @@ func (tc *TestCase) Run() {
 						podvmName, err := getPodvmName(ctx, client, tc.pod)
 						if err != nil {
 							t.Errorf("getPodvmName failed: %v", err)
+						} else {
+							tc.assert.HasPodVM(t, podvmName)
+							tc.podvmNames = append(tc.podvmNames, podvmName)
 						}
-						tc.assert.HasPodVM(t, podvmName)
 					}
 				}
 
@@ -408,8 +411,10 @@ func (tc *TestCase) Run() {
 							podvmName, err := getPodvmName(ctx, client, extraPod.pod)
 							if err != nil {
 								t.Errorf("getPodvmName failed: %v", err)
+							} else {
+								tc.assert.HasPodVM(t, podvmName)
+								tc.podvmNames = append(tc.podvmNames, podvmName)
 							}
-							tc.assert.HasPodVM(t, podvmName)
 						}
 					}
 
@@ -503,6 +508,11 @@ func (tc *TestCase) Run() {
 					t.Error(err)
 				}
 				t.Logf("Pod %s has been successfully deleted within %.0fs", tc.pod.Name, tc.deletionWithin.Seconds())
+				if !skipPodVMValidation() {
+					if err = waitForPeerPodsDeleted(ctx, client, tc.pod, podVMCleanupTimeout); err != nil {
+						t.Error(err)
+					}
+				}
 			}
 
 			if tc.extraPods != nil {
@@ -515,6 +525,19 @@ func (tc *TestCase) Run() {
 						t.Error(err)
 					}
 					t.Logf("Pod %s has been successfully deleted within %.0fs", pod.Name, tc.deletionWithin.Seconds())
+				}
+			}
+
+			// Deleting the pod must also remove the PodVM and its volumes. A
+			// failed teardown can leave them behind while the pod itself is
+			// reported as deleted, so check the provider directly.
+			if !skipPodVMValidation() {
+				if cleanupAssert, ok := tc.assert.(PodVMCleanupAssert); ok {
+					for _, podvmName := range tc.podvmNames {
+						cleanupAssert.VerifyPodVMDeleted(t, podvmName)
+					}
+				} else {
+					t.Log("PodVM cleanup verification is not implemented for this provider")
 				}
 			}
 
