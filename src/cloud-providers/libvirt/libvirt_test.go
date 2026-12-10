@@ -1755,6 +1755,58 @@ func TestWaitForDomainIPs_ContextCancellation(t *testing.T) {
 	})
 }
 
+func TestNewCleanupContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cleanupCtx, cleanupCancel := newCleanupContext(ctx)
+	defer cleanupCancel()
+
+	assert.NoError(t, cleanupCtx.Err(), "cleanup context must ignore caller cancellation")
+	deadline, ok := cleanupCtx.Deadline()
+	require.True(t, ok, "cleanup context must be bounded")
+	assert.WithinDuration(t, time.Now().Add(defaultCleanupTimeout), deadline, time.Minute)
+}
+
+// createUnbootableBaseVolume creates a 3-byte garbage qcow2 volume: libvirt
+// accepts it but QEMU crashes immediately on start, leaving the domain
+// defined-but-shut-off with no IP. The returned func deletes the volume.
+func createUnbootableBaseVolume(t *testing.T, client *libvirtClient, baseVolName string) (cleanup func()) {
+	t.Helper()
+
+	pool, err := client.connection.LookupStoragePoolByName(client.poolName)
+	require.NoError(t, err, "storage pool %q not found", client.poolName)
+	defer pool.Free() //nolint:errcheck
+
+	// Remove any stale volume from a previous interrupted run.
+	if stale, lerr := pool.LookupStorageVolByName(baseVolName); lerr == nil {
+		_ = stale.Delete(0)
+		_ = stale.Free()
+	}
+
+	volXML := `<volume type='file'><name>` + baseVolName + `</name>` +
+		`<capacity unit='bytes'>4096</capacity>` +
+		`<target><format type='qcow2'/></target></volume>`
+	baseVol, err := pool.StorageVolCreateXML(volXML, 0)
+	require.NoError(t, err)
+	cleanup = func() {
+		if v, lerr := getVolume(client, baseVolName); lerr == nil {
+			_ = v.Delete(0)
+			_ = v.Free()
+		}
+	}
+
+	stream, err := client.connection.NewStream(0)
+	require.NoError(t, err)
+	require.NoError(t, baseVol.Upload(stream, 0, 3, 0))
+	_, err = stream.Send([]byte("abc"))
+	require.NoError(t, err)
+	require.NoError(t, stream.Finish())
+	require.NoError(t, stream.Free())
+	require.NoError(t, baseVol.Free())
+	return cleanup
+}
+
 // TestCreateDomainBootFailureReturnsInstanceForCleanup verifies that CreateDomain returns
 // a non-nil result with a populated instanceID when the VM crashes immediately after
 // starting, so the caller can invoke DeleteDomain for cleanup.
@@ -1768,38 +1820,7 @@ func TestCreateDomainBootFailureReturnsInstanceForCleanup(t *testing.T) {
 	const baseVolName = "TestBootFailure-base.qcow2"
 	const domName = "TestCreateDomainBootFailure"
 
-	pool, err := client.connection.LookupStoragePoolByName(client.poolName)
-	require.NoError(t, err, "storage pool %q not found", client.poolName)
-	defer pool.Free() //nolint:errcheck
-
-	// Remove any stale volume from a previous interrupted run.
-	if stale, lerr := pool.LookupStorageVolByName(baseVolName); lerr == nil {
-		_ = stale.Delete(0)
-		_ = stale.Free()
-	}
-
-	// 3-byte garbage file: libvirt accepts it but QEMU crashes immediately on start,
-	// leaving the domain defined-but-shut-off with no IP.
-	volXML := `<volume type='file'><name>` + baseVolName + `</name>` +
-		`<capacity unit='bytes'>4096</capacity>` +
-		`<target><format type='qcow2'/></target></volume>`
-	baseVol, err := pool.StorageVolCreateXML(volXML, 0)
-	require.NoError(t, err)
-	defer func() {
-		if v, lerr := getVolume(client, baseVolName); lerr == nil {
-			_ = v.Delete(0)
-			_ = v.Free()
-		}
-	}()
-
-	stream, err := client.connection.NewStream(0)
-	require.NoError(t, err)
-	require.NoError(t, baseVol.Upload(stream, 0, 3, 0))
-	_, err = stream.Send([]byte("abc"))
-	require.NoError(t, err)
-	require.NoError(t, stream.Finish())
-	require.NoError(t, stream.Free())
-	require.NoError(t, baseVol.Free())
+	defer createUnbootableBaseVolume(t, client, baseVolName)()
 
 	if d, lerr := client.connection.LookupDomainByName(domName); lerr == nil {
 		_ = d.Destroy()
@@ -1827,6 +1848,55 @@ func TestCreateDomainBootFailureReturnsInstanceForCleanup(t *testing.T) {
 	assert.NoError(t, cleanupErr)
 	_, lookupErr := client.connection.LookupDomainByName(domName)
 	assert.Error(t, lookupErr, "domain must be removed by DeleteDomain")
+}
+
+// TestDeleteDomainCanceledContext verifies that DeleteDomain removes the domain
+// and its volumes even when the caller's context is already canceled, as
+// happens when the gRPC request behind DestroySandbox is closed.
+func TestDeleteDomainCanceledContext(t *testing.T) {
+	checkConfig(t)
+
+	client, err := NewLibvirtClient(testCfg)
+	require.NoError(t, err)
+	defer client.connection.Close()
+
+	const baseVolName = "TestDeleteCanceled-base.qcow2"
+	const domName = "TestDeleteDomainCanceledContext"
+
+	defer createUnbootableBaseVolume(t, client, baseVolName)()
+
+	if d, lerr := client.connection.LookupDomainByName(domName); lerr == nil {
+		_ = d.Destroy()
+		_ = d.Undefine()
+		_ = d.Free()
+	}
+
+	vm := &vmConfig{
+		name:               domName,
+		cpu:                1,
+		mem:                512,
+		rootDiskSize:       1,
+		volName:            baseVolName,
+		launchSecurityType: NoLaunchSecurity,
+	}
+
+	result, createErr := CreateDomain(context.Background(), client, vm)
+	require.Error(t, createErr)
+	require.NotNil(t, result)
+	require.NotNil(t, result.instance)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	require.NoError(t, DeleteDomain(ctx, client, result.instance.instanceID))
+
+	_, lookupErr := client.connection.LookupDomainByName(domName)
+	assert.Error(t, lookupErr, "domain must be removed")
+	for _, volName := range []string{domName + "-root.qcow2", domName + "-cloudinit.iso"} {
+		exists, existsErr := volumeExists(client, volName)
+		require.NoError(t, existsErr)
+		assert.False(t, exists, "volume %s must be removed", volName)
+	}
 }
 
 func TestIsLibvirtErrorCode(t *testing.T) {
