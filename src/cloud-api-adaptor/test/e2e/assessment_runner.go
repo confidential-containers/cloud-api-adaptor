@@ -70,6 +70,7 @@ type TestCase struct {
 	deletionWithin              time.Duration
 	expectedInstanceType        string
 	isNydusSnapshotter          bool
+	podvmNames                  []string // PodVMs seen during assess, verified as cleaned up in teardown
 }
 
 func (tc *TestCase) WithConfigMap(configMap *v1.ConfigMap) *TestCase {
@@ -370,6 +371,7 @@ func (tc *TestCase) Run() {
 							t.Errorf("getPodvmName failed: %v", err)
 						}
 						tc.assert.HasPodVM(t, podvmName)
+						tc.podvmNames = append(tc.podvmNames, podvmName)
 					}
 				}
 
@@ -410,6 +412,7 @@ func (tc *TestCase) Run() {
 								t.Errorf("getPodvmName failed: %v", err)
 							}
 							tc.assert.HasPodVM(t, podvmName)
+							tc.podvmNames = append(tc.podvmNames, podvmName)
 						}
 					}
 
@@ -503,6 +506,11 @@ func (tc *TestCase) Run() {
 					t.Error(err)
 				}
 				t.Logf("Pod %s has been successfully deleted within %.0fs", tc.pod.Name, tc.deletionWithin.Seconds())
+				if !skipPodVMValidation() {
+					if err = waitForPeerPodsDeleted(ctx, client, tc.pod, podVMCleanupTimeout); err != nil {
+						t.Error(err)
+					}
+				}
 			}
 
 			if tc.extraPods != nil {
@@ -515,6 +523,17 @@ func (tc *TestCase) Run() {
 						t.Error(err)
 					}
 					t.Logf("Pod %s has been successfully deleted within %.0fs", pod.Name, tc.deletionWithin.Seconds())
+				}
+			}
+
+			// Deleting the pod must also remove the PodVM and its volumes. A
+			// failed teardown can leave them behind while the pod itself is
+			// reported as deleted, so check the provider directly.
+			if cleanupAssert, ok := tc.assert.(PodVMCleanupAssert); !ok {
+				t.Log("PodVM cleanup verification is not implemented for this provider")
+			} else if !skipPodVMValidation() {
+				for _, podvmName := range tc.podvmNames {
+					cleanupAssert.VerifyPodVMDeleted(t, podvmName)
 				}
 			}
 

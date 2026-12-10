@@ -654,6 +654,18 @@ type CloudAssert interface {
 	DefaultTimeout() time.Duration                                // Default timeout for cloud operations
 }
 
+// The pod object can be deleted slightly before CAA removes the PodVM and its
+// volumes, so cleanup is polled for this long.
+const podVMCleanupTimeout = 2 * time.Minute
+
+// PodVMCleanupAssert is an optional extension of CloudAssert for providers
+// that can verify a PodVM and its backing resources are gone after the pod
+// has been deleted. The assessment runner calls it from teardown when the
+// CloudAssert implements it.
+type PodVMCleanupAssert interface {
+	VerifyPodVMDeleted(t *testing.T, podvmName string) // Assert PodVM `podvmName` and its volumes were removed.
+}
+
 // RollingUpdateAssert defines assertions for rolling update test
 type RollingUpdateAssert interface {
 	CachePodVMIDs(t *testing.T, deploymentName string) // Cache Pod VM IDs before rolling update

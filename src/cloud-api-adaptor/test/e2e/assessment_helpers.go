@@ -20,6 +20,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/e2e-framework/klient"
 	"sigs.k8s.io/e2e-framework/klient/wait"
@@ -784,4 +785,32 @@ func skipPodVMValidation() bool {
 		return true
 	}
 	return false
+}
+
+// waitForPeerPodsDeleted waits until no PeerPod owned by pod remains. A
+// PeerPod is kept by its finalizer while DeleteInstance fails, so one left
+// behind means the PodVM was not cleaned up.
+func waitForPeerPodsDeleted(ctx context.Context, client klient.Client, pod *corev1.Pod, timeout time.Duration) error {
+	var remaining []string
+	err := wait.For(func(ctx context.Context) (bool, error) {
+		list := &unstructured.UnstructuredList{}
+		list.SetAPIVersion("confidentialcontainers.org/v1alpha1")
+		list.SetKind("PeerPodList")
+		if err := client.Resources(pod.Namespace).List(ctx, list); err != nil {
+			return false, err
+		}
+		remaining = remaining[:0]
+		for _, pp := range list.Items {
+			for _, owner := range pp.GetOwnerReferences() {
+				if owner.UID == pod.UID {
+					remaining = append(remaining, pp.GetName())
+				}
+			}
+		}
+		return len(remaining) == 0, nil
+	}, wait.WithInterval(5*time.Second), wait.WithTimeout(timeout))
+	if err != nil {
+		return fmt.Errorf("PeerPod(s) %v of pod %s still exist: %w", remaining, pod.Name, err)
+	}
+	return nil
 }
