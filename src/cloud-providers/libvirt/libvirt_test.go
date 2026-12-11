@@ -1892,7 +1892,7 @@ func TestDeleteDomainCanceledContext(t *testing.T) {
 
 	_, lookupErr := client.connection.LookupDomainByName(domName)
 	assert.Error(t, lookupErr, "domain must be removed")
-	for _, volName := range []string{domName + "-root.qcow2", domName + "-cloudinit.iso"} {
+	for _, volName := range []string{RootVolumeName(domName), CloudInitVolumeName(domName)} {
 		exists, existsErr := volumeExists(client, volName)
 		require.NoError(t, existsErr)
 		assert.False(t, exists, "volume %s must be removed", volName)
