@@ -668,7 +668,7 @@ func CreateDomain(ctx context.Context, libvirtClient *libvirtClient, v *vmConfig
 		return nil, fmt.Errorf("error checking instance: %w", err)
 	}
 
-	rootVolName := v.name + "-root.qcow2"
+	rootVolName := RootVolumeName(v.name)
 	err = createVolume(ctx, rootVolName, v.rootDiskSize, v.volName, libvirtClient)
 	if err != nil {
 		return nil, fmt.Errorf("error in creating volume: %s", err)
@@ -689,7 +689,7 @@ func CreateDomain(ctx context.Context, libvirtClient *libvirtClient, v *vmConfig
 		return nil, fmt.Errorf("error in creating cloud init ISO file, cause: %w", err)
 	}
 
-	isoVolName := v.name + "-cloudinit.iso"
+	isoVolName := CloudInitVolumeName(v.name)
 	isoVolFile, err := uploadIso(ctx, cloudInitIso, isoVolName, libvirtClient)
 	if err != nil {
 		return nil, fmt.Errorf("error in uploading iso volume: %s", err)

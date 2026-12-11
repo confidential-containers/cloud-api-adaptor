@@ -23,6 +23,16 @@ import (
 // ErrVolumeNotFound is returned when a volume is not found
 var ErrVolumeNotFound = errors.New("volume not found")
 
+// RootVolumeName returns the name of the root disk volume for the given instance name.
+func RootVolumeName(instanceName string) string {
+	return instanceName + "-root.qcow2"
+}
+
+// CloudInitVolumeName returns the name of the cloud-init ISO volume for the given instance name.
+func CloudInitVolumeName(instanceName string) string {
+	return instanceName + "-cloudinit.iso"
+}
+
 var waitSleepInterval = 1 * time.Second
 
 // waitTimeout time
