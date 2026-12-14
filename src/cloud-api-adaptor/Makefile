@@ -13,6 +13,7 @@ RELEASE_BUILD ?= false
 CLOUD_PROVIDER ?=
 GOOPTIONS   ?= GOOS=linux GOARCH=$(GO_ARCH) CGO_ENABLED=0
 GOFLAGS     ?=
+DEBUG       ?= false
 BINARIES    := cloud-api-adaptor agent-protocol-forwarder process-user-data az-copy-image azure-ready
 SOURCEDIRS  := ./cmd ./pkg
 PACKAGES    := $(shell go list $(addsuffix /...,$(SOURCEDIRS)))
@@ -78,7 +79,7 @@ GOFLAGS += -ldflags="-X 'github.com/confidential-containers/cloud-api-adaptor/sr
 # When libvirt is specified, CGO_ENABLED is set to 1.
 space := $() $()
 comma := ,
-GOFLAGS += -tags=$(subst $(space),$(comma),$(strip $(BUILTIN_CLOUD_PROVIDERS)))
+GOFLAGS += -tags=$(subst $(space),$(comma),$(strip $(BUILTIN_CLOUD_PROVIDERS) $(if $(filter true,$(DEBUG)),debug)))
 
 ifneq (,$(filter libvirt,$(BUILTIN_CLOUD_PROVIDERS)))
 cloud-api-adaptor: GOOPTIONS := $(subst CGO_ENABLED=0,CGO_ENABLED=1,$(GOOPTIONS))

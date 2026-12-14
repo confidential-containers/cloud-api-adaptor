@@ -80,6 +80,7 @@ ARG PAUSE_VERSION
 ARG PAUSE_BIN
 ARG IMAGE_NAME
 ARG VERIFY_PROVENANCE
+ARG DEBUG=false
 
 ENV AUTHFILE=${AUTHFILE}
 ENV PAUSE_REPO=${PAUSE_REPO}
@@ -104,7 +105,7 @@ WORKDIR /src/cloud-api-adaptor/podvm
 # Installs add-ons for foreign target, if required
 RUN ./hack/cross-build-extras.sh
 
-RUN LIBC=gnu make binaries
+RUN LIBC=gnu make binaries DEBUG=${DEBUG}
 
 FROM scratch
 COPY --from=podvm_binaries_builder /src/cloud-api-adaptor/podvm/files /
