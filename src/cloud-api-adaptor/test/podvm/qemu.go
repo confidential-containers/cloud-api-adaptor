@@ -8,7 +8,6 @@ package podvm
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,13 +32,12 @@ const (
 )
 
 type qemuConfig struct {
-	image         string
-	qemuBinary    string
-	ovmfCode      string
-	ovmfVars      string
-	guestCID      uint32
-	authorizedKey []byte
-	userData      cloudinit.CloudConfigGenerator
+	image      string
+	qemuBinary string
+	ovmfCode   string
+	ovmfVars   string
+	guestCID   uint32
+	userData   cloudinit.CloudConfigGenerator
 }
 
 type qemuVM struct {
@@ -122,8 +120,6 @@ func startQEMU(config qemuConfig) (_ *qemuVM, err error) {
 		"-display", "none",
 		"-monitor", "none",
 		"-serial", "file:" + serialLog,
-		"-smbios", "type=11,value=io.systemd.credential.binary:ssh.ephemeral-authorized_keys-all=" +
-			base64.StdEncoding.EncodeToString(config.authorizedKey),
 	}
 
 	cmd := exec.Command(config.qemuBinary, args...)

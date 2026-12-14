@@ -422,6 +422,51 @@ write_files:
 	}
 }
 
+func testProvisionAuthorizedKeys(t *testing.T, allowSSH bool) {
+	t.Helper()
+
+	root := t.TempDir()
+	cfg := NewConfig(180)
+	cfg.writeFiles = make([]string, len(WriteFilesList))
+	for i, path := range WriteFilesList {
+		cfg.writeFiles[i] = filepath.Join(root, path)
+	}
+
+	for _, test := range []struct {
+		path    string
+		allowed bool
+	}{
+		{path: "/run/ssh/authorized_keys", allowed: allowSSH},
+		{path: "/root/.ssh/authorized_keys"},
+	} {
+		t.Run(test.path, func(t *testing.T) {
+			path := filepath.Join(root, test.path)
+			content := fmt.Sprintf("#cloud-config\nwrite_files:\n- path: %s\n  content: test-public-key\n", path)
+			cc, err := parseUserData([]byte(content))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := processCloudConfig(cfg, cc); err != nil {
+				t.Fatal(err)
+			}
+
+			data, err := os.ReadFile(path)
+			if !test.allowed {
+				if !os.IsNotExist(err) {
+					t.Fatalf("disallowed file was not rejected: %s (read error: %v)", path, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "test-public-key" {
+				t.Fatalf("unexpected authorized keys: %q", data)
+			}
+		})
+	}
+}
+
 func TestProcessCloudConfigWithMalicious(t *testing.T) {
 	tempDir, _ := os.MkdirTemp("", "tmp_writefiles_root")
 	defer os.RemoveAll(tempDir)

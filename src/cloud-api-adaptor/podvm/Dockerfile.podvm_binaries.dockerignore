@@ -1,0 +1,22 @@
+# Paths are relative to the src/ build context.
+**/.git
+**/.cache
+**/*.qcow2
+**/*.img
+**/*.raw
+
+# Host-built podvm executables must not be reused by the container build.
+cloud-api-adaptor/agent-protocol-forwarder
+cloud-api-adaptor/azure-ready
+cloud-api-adaptor/process-user-data
+cloud-api-adaptor/podvm/files/usr/local/bin
+cloud-api-adaptor/podvm/files/pause_bundle
+!cloud-api-adaptor/podvm/files/usr/local/bin/kata-agent-clean
+!cloud-api-adaptor/podvm/files/usr/local/bin/setup-nat-for-imds.sh
+
+# local build workspaces.
+cloud-api-adaptor/podvm/build
+cloud-api-adaptor/podvm/resources
+cloud-api-adaptor/podvm/.mkosi*
+cloud-api-adaptor/podvm/mkosi.cache
+cloud-api-adaptor/podvm/mkosi.workspace
