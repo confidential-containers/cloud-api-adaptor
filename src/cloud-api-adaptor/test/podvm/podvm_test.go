@@ -65,17 +65,20 @@ func TestDebugPodVM(t *testing.T) {
 	require.NoError(t, err)
 
 	vm, err := startQEMU(qemuConfig{
-		image:         image,
-		qemuBinary:    qemuBinary,
-		ovmfCode:      ovmfCode,
-		ovmfVars:      ovmfVars,
-		guestCID:      cid,
-		authorizedKey: ssh.MarshalAuthorizedKey(signer.PublicKey()),
+		image:      image,
+		qemuBinary: qemuBinary,
+		ovmfCode:   ovmfCode,
+		ovmfVars:   ovmfVars,
+		guestCID:   cid,
 		userData: &cloudinit.CloudConfig{
 			WriteFiles: []cloudinit.WriteFile{
 				{
 					Path:    forwarder.DefaultConfigPath,
 					Content: string(forwarderJSON),
+				},
+				{
+					Path:    "/run/ssh/authorized_keys",
+					Content: string(ssh.MarshalAuthorizedKey(signer.PublicKey())),
 				},
 			},
 		},

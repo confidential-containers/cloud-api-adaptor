@@ -9,13 +9,16 @@ ifeq ($(PODVM_TAG),)
 	PODVM_TAG := $(VERSIONS_HASH)
 endif
 PODVM_BUILDER_IMAGE ?= $(REGISTRY)/podvm-builder-ubuntu-$(DISTRO_ARCH):$(PODVM_TAG)
-PODVM_BINARIES_IMAGE ?= $(REGISTRY)/podvm-binaries-ubuntu-$(DISTRO_ARCH):$(PODVM_TAG)
+SUFFIX = $(if $(filter true,$(DEBUG)),-debug)
+PODVM_BINARIES_IMAGE ?= $(REGISTRY)/podvm-binaries$(SUFFIX)-ubuntu-$(DISTRO_ARCH):$(PODVM_TAG)
+BINARIES_TREE = ./resources/binaries-tree$(SUFFIX)
 PODVM_IMAGE ?= $(REGISTRY)/podvm-generic-ubuntu$(if $(filter $(SE_BOOT),true),-se,)-$(DISTRO_ARCH):$(PODVM_TAG)
 PODVM_CONTAINER_NAME ?= $(REGISTRY)/podvm-docker-image-$(DISTRO_ARCH)
 PODVM_BYOM_BINARIES_IMAGE ?= $(REGISTRY)/podvm-byom-binaries-ubuntu-$(DISTRO_ARCH)
 PODVM_BYOM_E2E_CONTAINER_NAME ?= $(REGISTRY)/podvm-byom-e2e-image-$(DISTRO_ARCH)
 VERIFY_PROVENANCE ?= no
 EXPORT_BINARIES ?= true
+DEBUG ?= false
 MKOSI_VERSION ?= v26
 
 _SHA := $(shell git rev-parse --short HEAD)
@@ -27,10 +30,10 @@ export MKOSI_VERSION
 
 .DEFAULT_GOAL := all
 .PHONY: all
-all: podvm-binaries image
+all: image
 
 .PHONY: debug
-debug: podvm-binaries image-debug
+debug: image-debug
 
 .PHONY: sftp
 sftp: podvm-binaries image-sftp
@@ -55,10 +58,13 @@ define run_mkosi_in_container
 		bash -c "$(PKG_INSTALL) bubblewrap coreutils git python3; mkdir -p /build; git clone -b $(MKOSI_VERSION) https://github.com/systemd/mkosi /build/mkosi; export PATH="/build/mkosi/bin:$$PATH"; mkosi --tools-tree=default --tools-tree-release=$(DISTRO_RELEASE) --tools-tree-distribution=$(DISTRO_NAME) --distribution=$(DISTRO_NAME) --release=$(DISTRO_RELEASE) $(DISTRO_REPOS) $(1)"
 endef
 
-.PHONY: podvm-binaries
-podvm-binaries:
+.PHONY: podvm-binaries podvm-binaries-debug
+podvm-binaries: DEBUG=false
+podvm-binaries-debug: DEBUG=true
+
+podvm-binaries podvm-binaries-debug:
 	@echo "Building podvm binaries using Docker..."
-	rm -rf ./resources/binaries-tree
+	rm -rf "$(BINARIES_TREE)"
 ifeq ($(IS_DEBIAN),true)
 	docker buildx use default
 endif
@@ -81,9 +87,10 @@ endif
 		--build-arg PAUSE_BIN=$(PAUSE_BIN) \
 		--build-arg IMAGE_NAME=mkosi-podvm-binaries \
 		--build-arg VERIFY_PROVENANCE=$(VERIFY_PROVENANCE) \
+		--build-arg DEBUG=$(DEBUG) \
 		$(if $(AUTHFILE),--build-arg AUTHFILE=$(AUTHFILE),) \
 		$(if $(DEFAULT_AGENT_POLICY_FILE),--build-arg DEFAULT_AGENT_POLICY_FILE=$(DEFAULT_AGENT_POLICY_FILE),) \
-		$(if $(filter $(EXPORT_BINARIES),false),--load,-o type=local,dest="./resources/binaries-tree") \
+		$(if $(filter $(EXPORT_BINARIES),false),--load,-o type=local,dest="$(BINARIES_TREE)") \
 		$(DOCKER_OPTS) \
 		-f Dockerfile.podvm_binaries ../../
 
@@ -94,8 +101,8 @@ insecure-builder:
 		--name insecure-builder \
 		--buildkitd-flags '--allow-insecure-entitlement security.insecure'
 
-PHONY: image
-image: insecure-builder
+.PHONY: image
+image: podvm-binaries insecure-builder
 	rm -rf ./build
 	@echo "Building image..."
 ifeq ($(SE_BOOT),true)
@@ -120,8 +127,8 @@ else
 	qemu-img convert -f raw -O qcow2 build/system.raw build/podvm-ubuntu-$(DISTRO_ARCH).qcow2
 endif
 
-PHONY: image-debug
-image-debug: insecure-builder
+.PHONY: image-debug
+image-debug: podvm-binaries-debug insecure-builder
 	rm -rf ./build
 	@echo "Building debug image..."
 ifeq ($(SE_BOOT),true)
@@ -241,3 +248,4 @@ PHONY: clean
 clean:
 	rm -rf ./build
 	rm -rf ./resources/binaries-tree
+	rm -rf ./resources/binaries-tree-debug

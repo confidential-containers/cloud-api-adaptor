@@ -11,15 +11,7 @@ Refer to the [CI workflow](../../../.github/workflows/podvm_mkosi.yaml) to see w
 ### Building the image
 
 ```sh
-make # this will rebuild the builder, the binaries and the OS image
-```
-
-> [!WARNING]
-> The `make` (and `make podvm-binaries`) targets will remove all customization made
-> in the `./resources/binaries-tree` dirs
-
-```sh
-make image # this will only rebuild the pod VM image
+make image
 ```
 
 The default built pod VM image have support for only filesystem attester.
@@ -58,15 +50,11 @@ the podvm. It has additional packages installed that are commonly needed for deb
 Further, the image has access through the serial console enabled, you can access it through the portal
 of the cloud provider.
 
-```sh
-make debug # this will rebuild the builder, the binaries and the OS image
-```
-
-```sh
-make image-debug # this will only rebuild the OS image
-```
-
 Set `TEE_PLATFORM` as explained previously, to add support for specific attester in the debug image.
+
+```sh
+make image-debug
+```
 
 Notice that building a debug image will overwrite any previous existing debug or production image.
 
@@ -117,11 +105,10 @@ Another issue is s390x does not support UEFI. Instead, we can first use **mkosi*
 
 It requires a **s390x host** to build s390x image with make commands:
 ```
-TEE_PLATFORM=se-attester make podvm-binaries
-make image
-# SE_BOOT=true make image
-# make image-debug
-# SE_BOOT=true make image-debug
+TEE_PLATFORM=se-attester make image
+# TEE_PLATFORM=se-attester SE_BOOT=true make image
+# TEE_PLATFORM=se-attester make image-debug
+# TEE_PLATFORM=se-attester SE_BOOT=true make image-debug
 ```
 
 The final output is `build/podvm-s390x.qcow2` or `build/podvm-s390x-se.qcow2`, which can be used as the Pod VM image in libvirt environment.
