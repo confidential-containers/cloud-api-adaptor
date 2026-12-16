@@ -99,7 +99,10 @@ func (s *PeerPodService) newPeerPod(pod *v1.Pod, instanceID string) *peerPodV1al
 			CloudProvider: s.cloudProvider,
 		},
 	}
-	*pp.ObjectMeta.OwnerReferences[0].BlockOwnerDeletion = true // needed?
+	// Explicitly false: PeerPod cleanup is self-contained (the CR carries the
+	// instance ID and the registry binds it to the CR), so a PeerPod stuck
+	// in Terminating must never block foreground deletion of its owner pod.
+	*pp.ObjectMeta.OwnerReferences[0].BlockOwnerDeletion = false
 	return &pp
 }
 
