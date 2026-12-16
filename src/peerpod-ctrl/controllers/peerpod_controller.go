@@ -47,11 +47,20 @@ const (
 	ppFinalizer = "peer.pod/finalizer"
 	ppConfigMap = "peer-pods-cm"
 	ppSecret    = "peer-pods-secret"
+
+	// peerPodRegistryName is the ConfigMap, in the namespace named by
+	// PEERPODS_NAMESPACE, where the cloud-api-adaptor daemon records every
+	// instance it creates (instanceID -> UID of the PeerPod CR it created
+	// for that instance). See the authorization note in the deletion branch
+	// of Reconcile.
+	peerPodRegistryName = "peerpods-registry"
 )
 
 //+kubebuilder:rbac:groups="",resourceNames=peer-pods-cm;peer-pods-secret,resources=configmaps;secrets,verbs=get
 
 //+kubebuilder:rbac:groups="",resourceNames=byom-ip-pool-state,resources=configmaps,verbs=get;update;patch
+
+//+kubebuilder:rbac:groups="",resourceNames=peerpods-registry,resources=configmaps,verbs=get;update
 
 //+kubebuilder:rbac:groups=confidentialcontainers.org,resources=peerpods,verbs=get;list;watch;create;update;patch;delete
 //+kubebuilder:rbac:groups=confidentialcontainers.org,resources=peerpods/status,verbs=get;update;patch
@@ -83,17 +92,24 @@ func (r *PeerPodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		// Check if existing old PeerPod owned by current Pod,
 		// and delete it to clean the dangling VM.
 		// It may caused by CAA update, unplanned down or crashes
-		ppList := confidentialcontainersorgv1alpha1.PeerPodList{}
-		if err := r.List(ctx, &ppList); err != nil {
-			logger.Info("Failed to get PeerPod list", "error", err)
-			return ctrl.Result{}, err
-		}
+		//
+		// Only run the dangling-VM cleanup for CRs authored by the
+		// cloud-api-adaptor daemon (a Pod controller owner reference). CRs
+		// authored by other users can set arbitrary owner references and
+		// must not influence cleanup decisions.
+		if hasPodController(&pp) {
+			ppList := confidentialcontainersorgv1alpha1.PeerPodList{}
+			if err := r.List(ctx, &ppList); err != nil {
+				logger.Info("Failed to get PeerPod list", "error", err)
+				return ctrl.Result{}, err
+			}
 
-		for _, item := range ppList.Items {
-			if isOldPeerPod(item, pp) {
-				logger.Info("Found old PeerPod object owned by the same Pod", "old PeerPod", item)
-				if err := r.Delete(ctx, &item); err != nil {
-					logger.Info("Failed to delete old PeerPod", "error", err)
+			for _, item := range ppList.Items {
+				if isOldPeerPod(item, pp) {
+					logger.Info("Found old PeerPod object owned by the same Pod", "old PeerPod", item)
+					if err := r.Delete(ctx, &item); err != nil {
+						logger.Info("Failed to delete old PeerPod", "error", err)
+					}
 				}
 			}
 		}
@@ -102,6 +118,40 @@ func (r *PeerPodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 
 	if controllerutil.ContainsFinalizer(&pp, ppFinalizer) {
+		// Authorization: this branch destroys a cloud instance with the
+		// operator's cloud credentials. PeerPod CRs are namespaced and live
+		// in the namespace of the pod they track, so whoever holds RBAC
+		// there (e.g. a namespace editor on an OLM-managed cluster) can
+		// author one, including arbitrary spec.instanceID values and forged
+		// owner references -- all CR content is client-settable. The one
+		// unforgeable identity is the CR's own UID, assigned by the API
+		// server and immutable. The daemon records instanceID -> CR UID in
+		// the registry ConfigMap in its own namespace (which CR authors
+		// cannot write) when it creates both, so this check passes only for
+		// the exact CR the daemon created for the exact instance it names.
+		// Copying a legitimate (instance, pod) pair into a fresh CR fails,
+		// because a fresh CR always gets a fresh UID.
+		authorized, err := r.instanceAuthorized(ctx, pp.Spec.InstanceID, string(pp.GetUID()))
+		if err != nil {
+			// The registry is unreadable (transient error, missing RBAC or
+			// unset namespace): fail closed and retry -- no cloud call and
+			// no finalizer removal until the registry can be read.
+			logger.Error(err, "unable to read the peerpod registry; not deleting the instance", "peerpod", pp.GetName())
+			return ctrl.Result{}, err
+		}
+		if !authorized {
+			// Definitive refusal (an attacker-crafted CR, an edited spec, or
+			// a legacy CR created before the registry existed): make no
+			// cloud call and keep the finalizer, leaving the object in
+			// Terminating as a visible marker. Manual intervention is
+			// needed to resolve it: an administrator must remove the
+			// finalizer and, if a real instance is involved, clean it up in
+			// the cloud. Logged as a warning; see also the release notes.
+			logger.Info("WARNING: refusing to delete an instance that was not recorded by cloud-api-adaptor for this PeerPod; manual intervention is needed: remove the finalizer to let the object go, and clean up the instance in the cloud if one exists",
+				"peerpod", pp.GetName(), "instanceID", pp.Spec.InstanceID)
+			return ctrl.Result{}, nil
+		}
+
 		logger.Info("deleting instance", "InstanceID", pp.Spec.InstanceID, "CloudProvider", pp.Spec.CloudProvider)
 		provider := r.Providers[pp.Spec.CloudProvider]
 		if provider == nil {
@@ -114,6 +164,12 @@ func (r *PeerPodReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		}
 		if err := provider.DeleteInstance(ctx, pp.Spec.InstanceID); err != nil {
 			return ctrl.Result{}, err
+		}
+
+		// The instance is gone; forget its registry entry so it cannot
+		// authorize anything again. Best effort.
+		if err := r.removeRegistryEntry(ctx, pp.Spec.InstanceID); err != nil {
+			logger.Error(err, "failed to remove the deleted instance from the peerpod registry", "instanceID", pp.Spec.InstanceID)
 		}
 
 		controllerutil.RemoveFinalizer(&pp, ppFinalizer)
@@ -203,4 +259,65 @@ func isOldPeerPod(pp, cur confidentialcontainersorgv1alpha1.PeerPod) bool {
 	return ppOwner.UID == curOwner.UID && // Same owner
 		pp.UID != cur.UID && // Not cur itself
 		pp.CreationTimestamp.Before(&cur.CreationTimestamp) // Created before cur
+}
+
+// hasPodController reports whether the PeerPod carries a controller owner
+// reference of kind Pod, i.e. was authored by the cloud-api-adaptor daemon
+// which sets the pod as controller of every PeerPod it creates.
+func hasPodController(pp *confidentialcontainersorgv1alpha1.PeerPod) bool {
+	owner := metav1.GetControllerOf(pp)
+	return owner != nil && owner.Kind == corev1.SchemeGroupVersion.WithKind("Pod").Kind
+}
+
+// instanceAuthorized reports whether the cloud-api-adaptor daemon recorded
+// that it created instanceID for the PeerPod CR with the given UID.
+func (r *PeerPodReconciler) instanceAuthorized(ctx context.Context, instanceID, peerPodUID string) (bool, error) {
+	ns := os.Getenv("PEERPODS_NAMESPACE")
+	if ns == "" {
+		return false, fmt.Errorf("PEERPODS_NAMESPACE is not set")
+	}
+	if instanceID == "" || peerPodUID == "" {
+		return false, nil
+	}
+
+	registry := corev1.ConfigMap{}
+	if err := r.Get(ctx, types.NamespacedName{Name: peerPodRegistryName, Namespace: ns}, &registry); err != nil {
+		if apierrors.IsNotFound(err) {
+			// No registry: nothing was ever recorded, so nothing is authorized.
+			return false, nil
+		}
+		return false, err
+	}
+
+	return registry.Data[instanceID] == peerPodUID, nil
+}
+
+// removeRegistryEntry forgets a recorded instance after its deletion
+// succeeded, so it cannot authorize anything again.
+func (r *PeerPodReconciler) removeRegistryEntry(ctx context.Context, instanceID string) error {
+	ns := os.Getenv("PEERPODS_NAMESPACE")
+	if ns == "" {
+		return fmt.Errorf("PEERPODS_NAMESPACE is not set")
+	}
+
+	registry := corev1.ConfigMap{}
+	if err := r.Get(ctx, types.NamespacedName{Name: peerPodRegistryName, Namespace: ns}, &registry); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	if _, ok := registry.Data[instanceID]; !ok {
+		return nil
+	}
+	delete(registry.Data, instanceID)
+	if err := r.Update(ctx, &registry); err != nil {
+		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+			// Someone else removed or updated the registry concurrently;
+			// the entry's authorization cannot outlive this instance anyway.
+			return nil
+		}
+		return err
+	}
+	return nil
 }
