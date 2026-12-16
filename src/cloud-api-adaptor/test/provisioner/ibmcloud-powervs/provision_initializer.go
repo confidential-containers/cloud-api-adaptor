@@ -18,7 +18,10 @@ func newIBMCloudPowerVSProvisioner(properties map[string]string) (*IBMCloudPower
 			"POWERVS_ZONE",
 			"POWERVS_SERVICE_INSTANCE_ID",
 			"POWERVS_IMAGE_ID",
-			"POWERVS_NETWORK_ID",
+		}
+		// With USE_PUBLIC_IP the network is created during CreateVPC.
+		if !strings.EqualFold(properties["USE_PUBLIC_IP"], "true") {
+			required = append(required, "POWERVS_NETWORK_ID")
 		}
 		for _, key := range required {
 			if properties[key] == "" {
