@@ -73,11 +73,12 @@ jobs:
       contents: read   # Required for checkout
       packages: write  # Required for pushing to GHCR
 
-  upload-setup-script:
-    name: Upload setup-podvm-byom.sh as release asset
+  push-setup-script:
+    name: Push setup-podvm-byom.sh to GHCR
     runs-on: ubuntu-26.04
     permissions:
-      contents: write  # Required to upload release assets
+      contents: read   # Required for checkout
+      packages: write  # Required for pushing to GHCR
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,14 +86,30 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
 
-      - name: Upload setup script to release
+      - name: Read properties from versions.yaml
+        run: echo "ORAS_VERSION=$(yq -e '.tools.oras' src/cloud-api-adaptor/versions.yaml)" >> "$GITHUB_ENV"
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: ${{ env.ORAS_VERSION }}
+
+      - name: Login to Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push setup script with oras
+        working-directory: src/cloud-api-adaptor/hack
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/setup-podvm-byom
           TAG_NAME: ${{ github.event.release.tag_name }}
+          REPOSITORY: ${{ github.repository }}
         run: |
-          gh release upload "$TAG_NAME" \
-            src/cloud-api-adaptor/hack/setup-podvm-byom.sh \
-            --clobber
+          # Push from the script's directory so the file title has no path prefix
+          oras push --annotation "org.opencontainers.image.source=https://github.com/${REPOSITORY}" \
+            "${IMAGE}:${TAG_NAME},latest" setup-podvm-byom.sh
 
   webhook:
     uses: $/.github/workflows/webhook_image.yaml

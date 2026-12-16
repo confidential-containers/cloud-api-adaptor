@@ -31,7 +31,7 @@ import (
 
 const (
 	testForwarderServerName = "podvm-test"
-	testContainerImage      = "quay.io/prometheus/busybox@sha256:ea38411e568ddef8ddf8ee0765697b9d33182c0ff07e6a84a80180bd35fc4f22"
+	testContainerImage      = "quay.io/prometheus/busybox:latest"
 )
 
 func TestDebugPodVM(t *testing.T) {

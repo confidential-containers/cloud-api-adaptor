@@ -86,7 +86,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: "${{ inputs.git_ref }}"
-          allow-unsafe-pr-checkout: true
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] TODO fix in #2214
 
       - name: Rebase the code
         if: github.event_name == 'pull_request_target'

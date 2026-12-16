@@ -4,18 +4,13 @@
 #
 # NOTE: This script targets Ubuntu systems only.
 #
-# Run without cloning the repo:
+# Run without cloning the repo (requires oras):
 #
-#   curl -fsSL https://github.com/confidential-containers/cloud-api-adaptor/releases/latest/download/setup-podvm-byom.sh \
-#     | sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash
+#   oras pull ghcr.io/confidential-containers/setup-podvm-byom:latest
+#   sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash setup-podvm-byom.sh
 #
 # NOTE: Use the full path for SSH_PUBLIC_KEY_PATH.
 #       PODVM_BYOM_BINARIES_IMAGE must be set to a fully qualified image reference.
-#
-# Or download first and inspect:
-#
-#   curl -fsSL -o setup-podvm-byom.sh https://github.com/confidential-containers/cloud-api-adaptor/releases/latest/download/setup-podvm-byom.sh
-#   sudo SSH_PUBLIC_KEY_PATH=/home/$USER/.ssh/id_rsa.pub PODVM_BYOM_BINARIES_IMAGE=<image>:<tag> bash setup-podvm-byom.sh
 
 set -o errexit
 set -o pipefail

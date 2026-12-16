@@ -13,7 +13,9 @@ CLUSTER_DISK_SIZE="${CLUSTER_DISK_SIZE:-30}"
 CLUSTER_CONTROL_NODES="${CLUSTER_CONTROL_NODES:-1}"
 CLUSTER_NAME="${CLUSTER_NAME:-peer-pods}"
 CLUSTER_IMAGE="${CLUSTER_IMAGE:-ubuntu2204}"
-CLUSTER_VERSION="${CLUSTER_VERSION:-1.30.0}"
+# kcli derives the CRI-O version from this, and CRI-O older than 1.37
+# cannot parse the bootstrap JSON that the kata shim prints on start.
+CLUSTER_VERSION="${CLUSTER_VERSION:-1.37.3}"
 CLUSTER_WORKERS="${CLUSTER_WORKERS:-1}"
 CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-containerd}" # Either "containerd" or "crio"
 LIBVIRT_NETWORK="${LIBVIRT_NETWORK:-default}"

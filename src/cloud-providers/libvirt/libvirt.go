@@ -46,7 +46,17 @@ const (
 	// Each disk gets a unique serial (caa-csi-0, caa-csi-1, ...) so the
 	// guest can identify them via /dev/disk/by-id/virtio-caa-csi-<N>.
 	csiDataDiskSerialPrefix = "caa-csi-"
+
+	// defaultCleanupTimeout bounds volume cleanup that must outlive the
+	// caller's context. It matches waitTimeout.
+	defaultCleanupTimeout = 5 * time.Minute
 )
+
+// newCleanupContext ignores cancellation of ctx so cleanup survives a closed
+// gRPC request.
+func newCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), defaultCleanupTimeout)
+}
 
 // validateCPUSet validates the CPUSet format.
 func validateCPUSet(cpuset string) error {
@@ -666,7 +676,9 @@ func CreateDomain(ctx context.Context, libvirtClient *libvirtClient, v *vmConfig
 	domainOwnsVolumes := false
 	defer func() {
 		if !domainOwnsVolumes {
-			if delErr := deleteVolume(ctx, libvirtClient, rootVolName); delErr != nil {
+			cleanupCtx, cancel := newCleanupContext(ctx)
+			defer cancel()
+			if delErr := deleteVolume(cleanupCtx, libvirtClient, rootVolName); delErr != nil {
 				logger.Printf("Warning: failed to clean up root volume %s: %v", rootVolName, delErr)
 			}
 		}
@@ -684,7 +696,9 @@ func CreateDomain(ctx context.Context, libvirtClient *libvirtClient, v *vmConfig
 	}
 	defer func() {
 		if !domainOwnsVolumes {
-			if delErr := deleteVolume(ctx, libvirtClient, isoVolName); delErr != nil {
+			cleanupCtx, cancel := newCleanupContext(ctx)
+			defer cancel()
+			if delErr := deleteVolume(cleanupCtx, libvirtClient, isoVolName); delErr != nil {
 				logger.Printf("Warning: failed to clean up ISO volume %s: %v", isoVolName, delErr)
 			}
 		}
@@ -793,6 +807,9 @@ func isLibvirtErrorCode(err error, codes ...libvirt.ErrorNumber) bool {
 // treated as success.
 func DeleteDomain(ctx context.Context, libvirtClient *libvirtClient, domainUUID string) (err error) {
 
+	cleanupCtx, cancel := newCleanupContext(ctx)
+	defer cancel()
+
 	logger.Printf("Deleting instance (uuid: %s)", domainUUID)
 
 	// Look up domain by UUID.
@@ -836,7 +853,7 @@ func DeleteDomain(ctx context.Context, libvirtClient *libvirtClient, domainUUID 
 		} else {
 			logger.Printf("domainDef %v", domainDef.Devices.Disks)
 			for _, diskPath := range getDeletableDiskPaths(&domainDef) {
-				err = deleteVolumeByPath(ctx, libvirtClient, diskPath)
+				err = deleteVolumeByPath(cleanupCtx, libvirtClient, diskPath)
 				if errors.Is(err, ErrVolumeNotFound) {
 					logger.Printf("Volume (%s) is already gone", diskPath)
 					continue

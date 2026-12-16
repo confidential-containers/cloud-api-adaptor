@@ -1,7 +1,7 @@
 ARG BUILD_TYPE=dev
-# golang:1.26.11 (based on Debian 13 trixie)
-ARG BUILDER_BASE=golang@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
-# debian:trixie-slim (matches golang:1.26.11 base for library compatibility)
+# golang:1.26.12 (based on Debian 13 trixie)
+ARG BUILDER_BASE=golang@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+# debian:trixie-slim (matches golang:1.26.12 base for library compatibility)
 # Multi-arch manifest list digest supporting amd64, arm64, ppc64le, s390x
 ARG BASE=debian@sha256:3a39a0592364683e6bab97937b72cad5a8fa6dcbbee90edb3bb48c7f8e94f258
 

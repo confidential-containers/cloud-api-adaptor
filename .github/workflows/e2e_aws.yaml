@@ -94,7 +94,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.git_ref }}
           persist-credentials: false
-          allow-unsafe-pr-checkout: true
+          allow-unsafe-pr-checkout: true # zizmor: ignore[unsafe-checkout] TODO fix in #2214
 
       - name: Rebase the code
         if: github.event_name == 'pull_request_target'
@@ -163,7 +163,7 @@ jobs:
           echo "::endgroup::"
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           aws-region: us-east-1
           role-to-assume: ${{ secrets.AWS_IAM_ROLE_ARN }}

@@ -324,8 +324,9 @@ func VerifyCaaPodLogContains(ctx context.Context, t *testing.T, client klient.Cl
 	return nil
 }
 
-func getPodvmName(ctx context.Context, client klient.Client, pod *corev1.Pod) (string, error) {
+var podSandboxRegex = regexp.MustCompile(`create a sandbox ([a-f0-9]{64}) for pod (\S+) in namespace (\S+)`)
 
+func getPodvmName(ctx context.Context, client klient.Client, pod *corev1.Pod) (string, error) {
 	for range 10 {
 		podLogString, err := getCaaPodLogForPod(ctx, nil, client, pod)
 		if err != nil {
@@ -334,11 +335,12 @@ func getPodvmName(ctx context.Context, client klient.Client, pod *corev1.Pod) (s
 			continue
 		}
 
-		re := regexp.MustCompile(fmt.Sprintf(`create a sandbox ([a-f0-9]{64}) for pod %s in namespace %s`, pod.Name, pod.Namespace))
-		matches := re.FindAllStringSubmatch(podLogString, -1)
-		if len(matches) > 0 {
-			id := matches[len(matches)-1][1]
-			return strings.Join([]string{"podvm", pod.Name, id[:8]}, "-"), nil
+		matches := podSandboxRegex.FindAllStringSubmatch(podLogString, -1)
+		for i := len(matches) - 1; i >= 0; i-- {
+			if matches[i][2] == pod.Name && matches[i][3] == pod.Namespace {
+				id := matches[i][1]
+				return strings.Join([]string{"podvm", pod.Name, id[:8]}, "-"), nil
+			}
 		}
 	}
 	return "", fmt.Errorf("failed to get the podvm name from CAA logs after multiple retries")
