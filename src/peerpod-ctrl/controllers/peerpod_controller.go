@@ -23,6 +23,7 @@ import (
 	"os"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -191,7 +192,15 @@ func GetProvider(cloudName string) (provider.Provider, error) {
 }
 
 func isOldPeerPod(pp, cur confidentialcontainersorgv1alpha1.PeerPod) bool {
-	return pp.OwnerReferences[0].UID == cur.OwnerReferences[0].UID && // Same owner
+	// Owner references are user-settable: PeerPods not authored by the
+	// cloud-api-adaptor daemon may have none at all, so extract the
+	// controller reference instead of indexing blindly.
+	ppOwner := metav1.GetControllerOf(&pp)
+	curOwner := metav1.GetControllerOf(&cur)
+	if ppOwner == nil || curOwner == nil {
+		return false
+	}
+	return ppOwner.UID == curOwner.UID && // Same owner
 		pp.UID != cur.UID && // Not cur itself
 		pp.CreationTimestamp.Before(&cur.CreationTimestamp) // Created before cur
 }
