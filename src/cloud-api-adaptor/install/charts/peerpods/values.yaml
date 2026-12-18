@@ -146,6 +146,19 @@ daemonset:
 # Configuration options documented in ../../../peerpod-ctrl/chart/values.yaml
 resourceCtrl:
   enabled: true
+  # Helm does not propagate the top-level gcp.workloadIdentityFederation block
+  # into subcharts. When enabling WIF for the cloud-api-adaptor, mirror the
+  # enable/workloadPool settings here so peerpod-ctrl also mounts its projected
+  # service account token. The controller's KSA (peerpodctrl-controller-manager)
+  # must also be bound to the GSA in IAM.
+  #
+  # TODO: peerpod-ctrl currently reuses the cloud-api-adaptor GSA from
+  # peer-pods-secret. Prefer a dedicated controller GSA and credentials with
+  # least-privilege permissions; see the peerpod-ctrl chart values.
+  gcp:
+    workloadIdentityFederation:
+      enable: false
+      workloadPool: ""
 
 # peerpods-webhook subchart configuration
 # Mutating webhook that modifies pod specs to use peer pods runtime and resources
