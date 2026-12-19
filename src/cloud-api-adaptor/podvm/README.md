@@ -67,9 +67,7 @@ To verify the podvm image is bootable and functional before deploying it one can
 
 ## Custom image configuration
 
-You can easily place additional files in `resources/binaries-tree` after it has been populated by the
-`make podvm-binaries` step. Notice that systemd units need to be enabled in the presets and links in the tree
-won't be copied into the image. You can use `./mkosi.postinst` script to create symlinks.
+You can place additional files in `resources/customization` that will be copied to the image root filesystem. Notice that systemd units need to be enabled in the presets and symbolic links in the tree won't be copied into the image. You can use a `./mkosi.postinst` script to create such symlinks.
 
 If you want to add additional packages to the image, you can define a config file like `mkosi.presets/system/mkosi.conf.d/ubuntu-extra.conf`:
 ```ini
