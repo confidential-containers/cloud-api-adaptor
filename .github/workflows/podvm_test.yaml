@@ -49,13 +49,13 @@ jobs:
 
       - name: Build binaries
         id: build_binaries
-        working-directory: src/cloud-api-adaptor/podvm
+        working-directory: src/podvm
         run: make podvm-binaries
 
       - name: Build mkosi debug image
-        working-directory: src/cloud-api-adaptor/podvm
+        working-directory: src/podvm
         run: make image-debug
 
       - name: Run podvm test
         working-directory: src/cloud-api-adaptor
-        run: sudo env "PATH=$PATH" "MKOSI_VERSION=$MKOSI_VERSION" make test-podvm TEST_PODVM_IMAGE=podvm/build/podvm-ubuntu-amd64.qcow2
+        run: sudo env "PATH=$PATH" "MKOSI_VERSION=$MKOSI_VERSION" make test-podvm TEST_PODVM_IMAGE=../podvm/build/podvm-ubuntu-amd64.qcow2
