@@ -1,0 +1,175 @@
+# (C) Copyright Confidential Containers Contributors 2026.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Run the libvirt e2e tests for amd64 on pull requests labeled test_e2e_libvirt_amd64,
+# without privileges.
+---
+name: libvirt e2e tests
+
+on:
+  pull_request:
+    types:
+      # Adding 'labeled', since the tests only run on pull requests with a label
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+    branches:
+      - 'main'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  IMAGE_TAG: ci
+
+defaults:
+  run:
+    working-directory: src/cloud-api-adaptor
+
+jobs:
+  # The label is not a security gate, it only avoids running long tests on every pull request
+  images:
+    name: Build container images
+    if: contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt_amd64')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read  # Required to checkout code
+    env:
+      REGISTRY: localhost:5000
+    steps:
+      - name: Checkout the pull request code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read properties from versions.yaml
+        run: |
+          go_version="$(yq -e '.tools.golang' versions.yaml)"
+          echo "GO_VERSION=${go_version}" >> "$GITHUB_ENV"
+
+      - name: Setup Golang version ${{ env.GO_VERSION }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # Required to push to the registry on localhost
+          driver-opts: network=host
+
+      - name: Start a local registry
+        working-directory: ./
+        run: ./hack/ci-local-registry.sh "${RUNNER_TEMP}/registry" "$REGISTRY"
+
+      - name: Build cloud-api-adaptor
+        # The arch is appended to the tag by hack/build.sh
+        run: |
+          ARCHES=linux/amd64 RELEASE_BUILD=false DEV_TAGS="$IMAGE_TAG" \
+            make image registry="$REGISTRY"
+
+      - name: Build peerpod-ctrl
+        working-directory: src
+        run: |
+          docker buildx build --push \
+            --platform linux/amd64 \
+            --provenance false \
+            --build-arg GOFLAGS=-tags=aws,azure,ibmcloud,ibmcloud_powervs,libvirt \
+            -t "${REGISTRY}/peerpod-ctrl:${IMAGE_TAG}-amd64" \
+            -f peerpod-ctrl/Dockerfile .
+
+      - name: Build peer-pods-webhook
+        working-directory: src/webhook
+        run: make docker-push ARCHES=linux/amd64 IMG="${REGISTRY}/peer-pods-webhook:${IMAGE_TAG}-amd64"
+
+      - name: Archive the registry storage
+        run: |
+          docker stop ci-local-registry
+          sudo tar -cf "${RUNNER_TEMP}/registry.tar" -C "${RUNNER_TEMP}/registry" .
+
+      - name: Upload the registry storage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-registry-amd64
+          path: ${{ runner.temp }}/registry.tar
+          compression-level: 0  # Image layers are compressed already
+          retention-days: 1
+          if-no-files-found: error
+
+  podvm:
+    name: Build podvm image
+    if: contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt_amd64')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read  # Required to checkout code
+    steps:
+      - name: Checkout the pull request code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            alien \
+            bubblewrap \
+            dnf \
+            qemu-utils \
+            uidmap
+
+      - name: Read properties from versions.yaml
+        run: |
+          echo "MKOSI_VERSION=$(yq -e '.tools.mkosi' versions.yaml)" >> "$GITHUB_ENV"
+          echo "ORAS_VERSION=$(yq -e '.tools.oras' versions.yaml)" >> "$GITHUB_ENV"
+
+      - uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        with:
+          version: ${{ env.ORAS_VERSION }}
+
+      - name: Build mkosi debug image
+        working-directory: src/cloud-api-adaptor/podvm
+        run: make image-debug
+        env:
+          ARCH: amd64
+          TEE_PLATFORM: none
+          VERIFY_PROVENANCE: yes
+
+      - name: Archive the qcow2
+        working-directory: src/cloud-api-adaptor/podvm/build
+        run: tar -cJf podvm.tar.xz podvm-*.qcow2
+
+      - name: Upload the qcow2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-podvm-amd64
+          path: src/cloud-api-adaptor/podvm/build/podvm.tar.xz
+          compression-level: 0  # Compressed already
+          retention-days: 1
+          if-no-files-found: error
+
+  libvirt_amd64:
+    name: E2E tests on libvirt for the amd64 architecture
+    needs: [images, podvm]
+    uses: $/.github/workflows/e2e_libvirt.yaml
+    with:
+      runner: ubuntu-26.04
+      git_ref: ${{ github.sha }}
+      podvm_artifact: e2e-podvm-amd64
+      registry_artifact: e2e-registry-amd64
+      # Not a real host. It is mapped to the registry on the runner in the containerd
+      # configuration of the nodes. It must not have a port, because the provisioner
+      # splits image references on the first colon.
+      caa_image: ci-registry.internal/cloud-api-adaptor:ci-amd64
+      peerpod_ctrl_image: ci-registry.internal/peerpod-ctrl:ci-amd64
+      webhook_image: ci-registry.internal/peer-pods-webhook:ci-amd64
