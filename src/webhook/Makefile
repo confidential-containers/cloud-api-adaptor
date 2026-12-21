@@ -164,7 +164,8 @@ kind-deploy: docker-build kind-load deploy ## deploy the webhook in the local ki
 
 .PHONY: deploy-cert-manager
 deploy-cert-manager: ## Deploy cert-manager for webhook.
-	curl -fsSL -o cmctl https://github.com/cert-manager/cmctl/releases/latest/download/cmctl_${OS}_${ARCH}
+	# Keep the readiness probe pinned while the cluster runs cert-manager v1.15.
+	curl -fsSL -o cmctl https://github.com/cert-manager/cmctl/releases/download/v2.0.0/cmctl_${OS}_${ARCH}
 	chmod +x cmctl
 	# Deploy cert-manager (retry to tolerate transient etcd timeouts)
 	@for i in 1 2 3; do \
