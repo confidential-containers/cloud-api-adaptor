@@ -13,7 +13,21 @@ on:
         required: false
         type: string
       podvm_image:
-        required: true
+        description: The podvm oras image. Exactly one of podvm_image and podvm_artifact must be set.
+        required: false
+        default: ''
+        type: string
+      podvm_artifact:
+        description: Name of a workflow artifact with podvm.tar.xz, used instead of podvm_image
+        required: false
+        default: ''
+        type: string
+      registry_artifact:
+        description: |
+          Name of a workflow artifact with the storage of an OCI registry. If set, the registry is
+          served on the runner and the cluster nodes use it for the registry host in caa_image.
+        required: false
+        default: ''
         type: string
       caa_image:
         required: true
@@ -40,7 +54,8 @@ on:
         type: string
     secrets:
       REGISTRY_CREDENTIAL_ENCODED:
-        required: true
+        # Tests that need the credentials are skipped if it is not set
+        required: false
 
 env:
   CLOUD_PROVIDER: libvirt
@@ -57,6 +72,13 @@ jobs:
     runs-on: ${{ inputs.runner }}
     name: "Libvirt e2e tests: (${{ inputs.runner }}, ${{ inputs.container_runtime }}) on mkosi"
     steps:
+      - name: Check that exactly one podvm input is set
+        if: (inputs.podvm_image == '') == (inputs.podvm_artifact == '')
+        working-directory: ./
+        run: |
+          echo "::error::Set either podvm_image or podvm_artifact"
+          exit 1
+
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,9 +130,16 @@ jobs:
         with:
           version: ${{ env.ORAS_VERSION }}
 
-      - name: Use oras to get qcow2 from ${{ inputs.podvm_image }}
+      - name: Download the podvm artifact
+        if: inputs.podvm_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.podvm_artifact }}
+          path: src/cloud-api-adaptor/podvm
+
+      - name: Get qcow2 from ${{ inputs.podvm_artifact || inputs.podvm_image }}
         run: |
-          oras pull "${PODVM_IMAGE}"
+          [ -z "${PODVM_IMAGE}" ] || oras pull "${PODVM_IMAGE}"
           tar xvJpf podvm.tar.xz
           qcow2=$(find ./*.qcow2)
           echo "PODVM_QCOW2=$(pwd)/${qcow2}" >> "$GITHUB_ENV"
@@ -130,6 +159,32 @@ jobs:
           cat libvirt.properties
           # Add the kcli install directory to PATH for later steps
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download the registry artifact
+        if: inputs.registry_artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.registry_artifact }}
+          path: ${{ runner.temp }}/registry-artifact
+
+      - name: Serve the registry artifact to the cluster nodes
+        if: inputs.registry_artifact != ''
+        working-directory: ./
+        env:
+          CAA_IMAGE: ${{ inputs.caa_image }}
+        run: |
+          storage="${RUNNER_TEMP}/registry"
+          mkdir -p "$storage"
+          tar -xf "${RUNNER_TEMP}/registry-artifact/registry.tar" -C "$storage"
+          # Listen on the host's address in the libvirt network only
+          host_ip="$(ip -4 -o addr show dev virbr0 | awk '{print $4}' | cut -d/ -f1)"
+          [ -n "$host_ip" ]
+          ./hack/ci-local-registry.sh "$storage" "${host_ip}:5000"
+          # Picked up by libvirt/kcli_cluster.sh
+          {
+            echo "CLUSTER_REGISTRY_ALIAS=${CAA_IMAGE%%/*}"
+            echo "CLUSTER_REGISTRY_URL=http://${host_ip}:5000"
+          } >> "$GITHUB_ENV"
 
       - name: Install gh cli
         run: |

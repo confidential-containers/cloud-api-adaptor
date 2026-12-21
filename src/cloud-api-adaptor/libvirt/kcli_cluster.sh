@@ -20,6 +20,12 @@ CLUSTER_WORKERS="${CLUSTER_WORKERS:-1}"
 CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-containerd}" # Either "containerd" or "crio"
 LIBVIRT_NETWORK="${LIBVIRT_NETWORK:-default}"
 LIBVIRT_POOL="${LIBVIRT_POOL:-default}"
+# Optional: let the nodes pull ${CLUSTER_REGISTRY_ALIAS}/<image> from the
+# registry at ${CLUSTER_REGISTRY_URL}, for example http://192.168.122.1:5000
+CLUSTER_REGISTRY_ALIAS="${CLUSTER_REGISTRY_ALIAS:-}"
+CLUSTER_REGISTRY_URL="${CLUSTER_REGISTRY_URL:-}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 ARCH=$(uname -m)
 TARGET_ARCH=${ARCH/x86_64/amd64}
@@ -44,9 +50,34 @@ wait_for_process() {
 	[ "$wait_time" -ge 0 ]
 }
 
+# Configure the registry alias on all cluster nodes.
+#
+configure_registry () {
+	local node
+	local nodes
+
+	nodes=$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' --no-headers -o name)
+	for node in $nodes; do
+		node="${node#node/}"
+		echo "Configure registry ${CLUSTER_REGISTRY_ALIAS} (${CLUSTER_REGISTRY_URL}) on ${node}"
+		kcli ssh "$node" "sudo bash -s -- ${CLUSTER_REGISTRY_ALIAS} ${CLUSTER_REGISTRY_URL}" \
+			< "${SCRIPT_DIR}/configure_node_registry.sh"
+	done
+}
+
 # Create the cluster.
 #
 create () {
+	if [[ -n "${CLUSTER_REGISTRY_ALIAS}" ]]; then
+		if [[ -z "${CLUSTER_REGISTRY_URL}" ]]; then
+			echo "ERROR: CLUSTER_REGISTRY_ALIAS requires CLUSTER_REGISTRY_URL"
+			exit 1
+		elif [[ "${CONTAINER_RUNTIME}" != "containerd" ]]; then
+			echo "ERROR: CLUSTER_REGISTRY_ALIAS is only supported with containerd"
+			exit 1
+		fi
+	fi
+
 	local sdn="flannel"
 
 	parameters="-P domain=kata.com \
@@ -95,6 +126,10 @@ create () {
 		kubectl label --overwrite "$worker" node-role.kubernetes.io/worker=
 	done
 
+	if [[ -n "$CLUSTER_REGISTRY_ALIAS" ]]; then
+		configure_registry
+	fi
+
 	# Ensure that system pods are running or completed.
 	cmd="[ \$(kubectl get pods -A --no-headers | grep -v 'Running\|Completed' | wc -l) -eq 0 ]"
 	echo "Wait system pods be running or completed"
@@ -128,6 +163,8 @@ usage () {
 	          LIBVIRT_POOL            (default "${LIBVIRT_POOL}")
 	          CLUSTER_WORKERS         (default "${CLUSTER_WORKERS}")
 	          CONTAINER_RUNTIME       (default "${CONTAINER_RUNTIME}")
+	          CLUSTER_REGISTRY_ALIAS  (default "${CLUSTER_REGISTRY_ALIAS}")
+	          CLUSTER_REGISTRY_URL    (default "${CLUSTER_REGISTRY_URL}")
 	delete    Delete the cluster. Specify the cluster name with
 	          CLUSTER_NAME (default "${CLUSTER_NAME}").
 	EOF

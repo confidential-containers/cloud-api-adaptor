@@ -216,14 +216,14 @@ jobs:
       ALIBABA_CLOUD_ROLE_ARN: ${{ secrets.ALIBABA_CLOUD_ROLE_ARN }}
       ALIBABA_CLOUD_OIDC_PROVIDER_ARN: ${{ secrets.ALIBABA_CLOUD_OIDC_PROVIDER_ARN }}
 
-  # Run libvirt amd64 e2e tests, based on the mkosi image, if pull request labeled 'test_e2e_libvirt'
+  # Run libvirt amd64 e2e tests, based on the mkosi image, if pull request labeled 'test_e2e_libvirt'.
+  # The 'test_e2e_libvirt_amd64' label runs them in e2e_libvirt_on_pull.yaml, without privileges.
   libvirt_amd64:
     name: E2E tests on libvirt for the amd64 architecture
     if: |
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt') ||
-      contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt_amd64')
+      contains(github.event.pull_request.labels.*.name, 'test_e2e_libvirt')
     needs: [podvm_mkosi_amd64, caa_image_amd64, peerpod_ctrl_image_amd64, webhook_image]
     uses: $/.github/workflows/e2e_libvirt.yaml
     with:
