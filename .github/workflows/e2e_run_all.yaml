@@ -97,7 +97,6 @@ jobs:
       git_ref: ${{ github.sha }}
       arch: amd64
       debug: true
-      tee-platform: az-cvm-vtpm
 
   caa_image_amd64:
     uses: $/.github/workflows/caa_build_and_push.yaml

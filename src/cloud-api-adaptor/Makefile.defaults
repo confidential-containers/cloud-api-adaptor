@@ -17,8 +17,8 @@ YQ_CHECKSUM_s390x := "sha256:4e6324d08630e7df733894a11830412a43703682d65a76f1fc9
 YQ_CHECKSUM_arm64 := "sha256:1d830254fe5cc2fb046479e6c781032976f5cf88f9d01a6385898c29182f9bed"
 
 PAUSE_BIN ?= pause
-# none,az-cvm-vtpm,tdx,se,cca
-TEE_PLATFORM ?= none
+# none,az-cvm-vtpm,tdx,se,cca,all. default to all on amd64, none on other architectures
+TEE_PLATFORM ?= $(if $(filter amd64,$(DISTRO_ARCH)),all,none)
 
 # Normalise ARCH constraints and avoid pre-defined global variables in:
 # https://www.docker.com/blog/faster-multi-platform-builds-dockerfile-cross-compilation-guide/
