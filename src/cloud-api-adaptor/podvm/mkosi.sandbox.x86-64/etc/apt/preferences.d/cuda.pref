@@ -1,0 +1,7 @@
+Package: libnvat
+Pin: origin developer.download.nvidia.com
+Pin-Priority: 500
+
+Package: *
+Pin: origin developer.download.nvidia.com
+Pin-Priority: -1

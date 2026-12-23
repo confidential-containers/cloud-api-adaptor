@@ -14,8 +14,6 @@ Refer to the [CI workflow](../../../.github/workflows/podvm_mkosi.yaml) to see w
 make image
 ```
 
-The default built pod VM image have support for only filesystem attester.
-
 Set the `TEE_PLATFORM` variable to build the image with specific attester support.
 
 For example, this will build the pod VM image with support for SNP attester.
@@ -24,7 +22,12 @@ For example, this will build the pod VM image with support for SNP attester.
 TEE_PLATFORM=snp make image
 ```
 
-Likewise `TEE_PLATFORM=az-cvm-vtpm` will enable support for Azure vTPM attesters.
+or to build a pod VM image with support for only Azure CVMs:
+
+```
+TEE_PLATFORM=az-cvm-vtpm make image-debug
+```
+
 
 Refer to the following [doc](https://github.com/confidential-containers/guest-components/tree/main?tab=readme-ov-file#build) for accepted values of TEE_PLATFORM.
 

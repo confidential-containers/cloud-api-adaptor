@@ -21,7 +21,6 @@ IMAGE_PREFIX := podvm
 # Auth json file for registry access. Used with skopeo
 AUTHFILE ?=
 
-TEE_PLATFORM ?= none
 CDH_RESOURCE_PROVIDER ?= kbs
 SEALED_SECRET ?= yes
 
