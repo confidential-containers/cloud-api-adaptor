@@ -51,6 +51,11 @@ func (c *Checker) GetAllPeerPods(startTime time.Time) (ready bool, err error) {
 		if *pod.Spec.RuntimeClassName != c.RuntimeclassName {
 			continue
 		}
+		// Completed (Succeeded or Failed) pods have terminated and will never
+		// become Ready, so they must not hold back the readiness of the node.
+		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
 		for _, condition := range pod.Status.Conditions {
 			if condition.Type != corev1.PodReady {
 				continue
