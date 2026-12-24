@@ -212,6 +212,14 @@ func TestMain(m *testing.M) {
 			}
 		}
 
+		// PodVM cleanup needs the cluster's network resources to still exist.
+		if vmHandler, ok := provisioner.(pv.PodVMInstanceHandler); ok {
+			log.Info("Deleting PodVM instances...")
+			if err = vmHandler.DeletePodVMInstance(ctx, cfg); err != nil {
+				log.Warnf("Failed to delete PodVM instances: %v", err)
+			}
+		}
+
 		if shouldProvisionCluster {
 			if err = provisioner.DeleteCluster(ctx, cfg); err != nil {
 				return ctx, err
@@ -220,14 +228,6 @@ func TestMain(m *testing.M) {
 			if err = provisioner.DeleteVPC(ctx, cfg); err != nil {
 				log.Warnf("Failed to delete vpc resources, err: %s.", err)
 				return ctx, nil
-			}
-		}
-
-		// Clean up auto-created VM instances before deleting cluster
-		if vmHandler, ok := provisioner.(pv.PodVMInstanceHandler); ok {
-			log.Info("Deleting PodVM instances...")
-			if err = vmHandler.DeletePodVMInstance(ctx, cfg); err != nil {
-				log.Warnf("Failed to delete PodVM instances: %v", err)
 			}
 		}
 
