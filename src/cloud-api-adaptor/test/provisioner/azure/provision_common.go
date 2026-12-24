@@ -74,11 +74,8 @@ func deleteResourceGroup() error {
 	log.Infof("Deleting Resource group %s.\n", AzureProps.ResourceGroupName)
 	pollerResponse, err := AzureProps.ResourceGroupClient.BeginDelete(context.Background(), AzureProps.ResourceGroupName, nil)
 	if err != nil {
-		var respErr *azcore.ResponseError
-		if errors.As(err, &respErr) {
-			if respErr.StatusCode == http.StatusNotFound {
-				return nil
-			}
+		if isAzureNotFound(err) {
+			return nil
 		}
 		err = fmt.Errorf("deleting resource group %s: %w", AzureProps.ResourceGroupName, err)
 		log.Error(err)
@@ -92,6 +89,11 @@ func deleteResourceGroup() error {
 
 	log.Infof("Successfully deleted Resource group %s.\n", AzureProps.ResourceGroupName)
 	return nil
+}
+
+func isAzureNotFound(err error) bool {
+	var respErr *azcore.ResponseError
+	return errors.As(err, &respErr) && respErr.StatusCode == http.StatusNotFound
 }
 
 func createResourceImpl() error {
@@ -214,6 +216,10 @@ func deleteFederatedIdentityCredential() error {
 		AzureProps.FederatedCredentialName,
 		nil,
 	); err != nil {
+		if isAzureNotFound(err) {
+			log.Infof("Federated identity credential %q is already deleted", AzureProps.FederatedCredentialName)
+			return nil
+		}
 		return fmt.Errorf("deleting federated identity credential: %w", err)
 	}
 
@@ -463,6 +469,10 @@ func (p *AzureCloudProvisioner) DeletePodVMInstance(ctx context.Context, cfg *en
 
 	cluster, err := AzureProps.ManagedAksClient.Get(ctx, AzureProps.ResourceGroupName, AzureProps.ClusterName, nil)
 	if err != nil {
+		if isAzureNotFound(err) {
+			log.Infof("Cluster %q is already deleted", AzureProps.ClusterName)
+			return nil
+		}
 		return fmt.Errorf("getting cluster %q: %w", AzureProps.ClusterName, err)
 	}
 
@@ -614,9 +624,13 @@ func (p *AzureCloudProvisioner) DeleteCluster(ctx context.Context, cfg *envconf.
 		return fmt.Errorf("deleting federated identity credential: %w", err)
 	}
 
-	pollerResp, err := AzureProps.ManagedAksClient.BeginDelete(context.Background(), AzureProps.ResourceGroupName, AzureProps.ClusterName, nil)
+	pollerResp, err := AzureProps.ManagedAksClient.BeginDelete(ctx, AzureProps.ResourceGroupName, AzureProps.ClusterName, nil)
 	if err != nil {
-		return fmt.Errorf("deleting cluster %s: %w", AzureProps.ResourceGroupName, err)
+		if isAzureNotFound(err) {
+			log.Infof("Cluster %q is already deleted", AzureProps.ClusterName)
+			return nil
+		}
+		return fmt.Errorf("deleting cluster %s: %w", AzureProps.ClusterName, err)
 	}
 
 	_, err = pollerResp.PollUntilDone(ctx, nil)
