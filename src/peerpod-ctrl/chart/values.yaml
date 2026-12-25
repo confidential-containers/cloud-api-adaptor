@@ -32,3 +32,34 @@ tlsMinVersion: ""
 # Comma-separated list of IANA TLS cipher suite names for the metrics server.
 # Not applicable when tlsMinVersion is VersionTLS13.
 tlsCipherSuites: ""
+
+# GCP-specific configuration.
+#
+# The controller authenticates to GCP with the same credentials as the
+# cloud-api-adaptor, read from the shared peer-pods-secret (GCP_CREDENTIALS or
+# GCP_WIF_CREDENTIALS). Static service account keys work out of the box.
+#
+# Workload Identity Federation (WIF) additionally requires a projected
+# Kubernetes service account token on disk, since the chart-generated
+# GCP_WIF_CREDENTIALS reads its subject token from
+# /var/run/secrets/tokens/gcp-ksa/token. Enable it here to mount that token.
+#
+# The token is issued for this chart's service account
+# (namePrefix + "controller-manager"), so that KSA must be granted both
+# roles/iam.workloadIdentityUser and roles/iam.serviceAccountTokenCreator on
+# the impersonated GSA. Binding only the cloud-api-adaptor KSA is not enough.
+#
+# TODO: peerpod-ctrl currently reuses the cloud-api-adaptor credentials and
+# GSA from peer-pods-secret, which gives the controller the adaptor's full
+# permissions. A dedicated peerpod-ctrl GSA and credentials with least-privilege
+# permissions are preferred; the controller KSA is already separate.
+#
+# Keep these values in sync with the cloud-api-adaptor (peerpods) chart.
+gcp:
+  workloadIdentityFederation:
+    # Enable GCP Workload Identity Federation (mounts the projected SA token).
+    enable: false
+    # GCP project workload identity pool (e.g., "my-project.svc.id.goog").
+    # Used as the projected token audience; must match the audience the
+    # GCP_WIF_CREDENTIALS JSON was generated with.
+    workloadPool: ""
