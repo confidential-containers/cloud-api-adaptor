@@ -161,7 +161,7 @@ rules:
   resources: ["configmaps"]
   verbs: ["create"]
 - apiGroups: [""]
-  resourceNames: ["byom-ip-pool-state"]
+  resourceNames: ["byom-ip-pool-state", "peerpods-registry"]
   resources: ["configmaps"]
   verbs: ["delete", "patch", "update", "get", "watch"]
 ---

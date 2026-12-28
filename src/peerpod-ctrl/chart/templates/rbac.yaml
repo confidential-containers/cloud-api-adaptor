@@ -18,6 +18,15 @@ rules:
 - apiGroups:
   - ""
   resourceNames:
+  - peerpods-registry
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - update
+- apiGroups:
+  - ""
+  resourceNames:
   - peer-pods-cm
   - peer-pods-secret
   resources:
