@@ -15,6 +15,7 @@ systemctl mask "systemd-pcrphase@.service"
 systemctl mask systemd-pcrphase-initrd.service
 systemctl mask systemd-pcrphase-sysinit.service
 systemctl mask systemd-pcrphase.service
+systemctl mask systemd-pcrlock-make-policy.service
 
 if [[ "${ARCHITECTURE}" == "s390x" ]]; then
 	# enable cloud-init services (Ubuntu s390x only; Fedora does not ship cloud-init)
