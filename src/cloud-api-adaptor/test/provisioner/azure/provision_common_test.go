@@ -1,16 +1,134 @@
 package azure
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	armcontainerservice "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/containerservice/armcontainerservice/v4"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/msi/armmsi"
 	armnetwork "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v2"
 
 	pv "github.com/confidential-containers/cloud-api-adaptor/src/cloud-api-adaptor/test/provisioner"
 	"github.com/confidential-containers/cloud-api-adaptor/src/cloud-providers/util"
 )
+
+type cleanupTransport func(*http.Request) (*http.Response, error)
+
+func (f cleanupTransport) Do(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+type cleanupCredential struct{}
+
+func (cleanupCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: "test-token", ExpiresOn: time.Now().Add(time.Hour)}, nil
+}
+
+func TestAzureCleanup(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		podVMs         bool
+		identityStatus int
+		clusterStatus  int
+		wantStatus     int
+	}{
+		{name: "PodVM cleanup after cluster deletion", podVMs: true, clusterStatus: http.StatusNotFound},
+		{name: "PodVM lookup forbidden", podVMs: true, clusterStatus: http.StatusForbidden, wantStatus: http.StatusForbidden},
+		{name: "PodVM lookup server error", podVMs: true, clusterStatus: http.StatusInternalServerError, wantStatus: http.StatusInternalServerError},
+		{name: "cluster deletion", identityStatus: http.StatusNoContent, clusterStatus: http.StatusNoContent},
+		{name: "cluster already deleted", identityStatus: http.StatusNoContent, clusterStatus: http.StatusNotFound},
+		{name: "identity and cluster already deleted", identityStatus: http.StatusNotFound, clusterStatus: http.StatusNotFound},
+		{name: "identity already deleted", identityStatus: http.StatusNotFound, clusterStatus: http.StatusNoContent},
+		{name: "identity deletion forbidden", identityStatus: http.StatusForbidden, wantStatus: http.StatusForbidden},
+		{name: "cluster deletion forbidden", identityStatus: http.StatusNoContent, clusterStatus: http.StatusForbidden, wantStatus: http.StatusForbidden},
+		{name: "cluster deletion server error", identityStatus: http.StatusNoContent, clusterStatus: http.StatusInternalServerError, wantStatus: http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			original := AzureProps
+			t.Cleanup(func() { AzureProps = original })
+
+			var requests []string
+			options := &arm.ClientOptions{
+				ClientOptions: azcore.ClientOptions{
+					Retry: policy.RetryOptions{MaxRetries: -1},
+					Transport: cleanupTransport(func(req *http.Request) (*http.Response, error) {
+						status := tc.clusterStatus
+						resource := "cluster"
+						method := http.MethodDelete
+						if strings.Contains(req.URL.Path, "/federatedIdentityCredentials/") {
+							resource = "identity"
+							status = tc.identityStatus
+						} else if tc.podVMs {
+							method = http.MethodGet
+						}
+						requests = append(requests, resource)
+						if req.Method != method || status == 0 {
+							t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+						}
+						return &http.Response{
+							StatusCode: status,
+							Header:     http.Header{"Content-Type": []string{"application/json"}},
+							Body:       io.NopCloser(strings.NewReader(fmt.Sprintf(`{"error":{"code":"TestError","message":"HTTP %d"}}`, status))),
+							Request:    req,
+						}, nil
+					}),
+				},
+			}
+			aks, err := armcontainerservice.NewManagedClustersClient("subscription", cleanupCredential{}, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			identity, err := armmsi.NewFederatedIdentityCredentialsClient("subscription", cleanupCredential{}, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			AzureProps = &AzureProperties{
+				ResourceGroupName:                  "resource-group",
+				ClusterName:                        "cluster",
+				ManagedIdentityName:                "identity",
+				FederatedCredentialName:            "credential",
+				ManagedAksClient:                   aks,
+				FederatedIdentityCredentialsClient: identity,
+			}
+			p := &AzureCloudProvisioner{}
+			if tc.podVMs {
+				err = p.DeletePodVMInstance(context.Background(), nil)
+			} else {
+				err = p.DeleteCluster(context.Background(), nil)
+			}
+			if tc.wantStatus == 0 {
+				if err != nil {
+					t.Fatalf("cleanup failed: %v", err)
+				}
+			} else {
+				var responseErr *azcore.ResponseError
+				if !errors.As(err, &responseErr) || responseErr.StatusCode != tc.wantStatus {
+					t.Fatalf("expected HTTP %d error, got %v", tc.wantStatus, err)
+				}
+			}
+			wantRequests := "identity,cluster"
+			if tc.podVMs {
+				wantRequests = "cluster"
+			} else if tc.identityStatus == http.StatusForbidden {
+				wantRequests = "identity"
+			}
+			if got := strings.Join(requests, ","); got != wantRequests {
+				t.Errorf("cleanup requests = %q, want %q", got, wantRequests)
+			}
+		})
+	}
+}
 
 // Pod VM cleanup on deprovisioning is only invoked if the provisioner satisfies
 // this interface, and is silently skipped otherwise.
