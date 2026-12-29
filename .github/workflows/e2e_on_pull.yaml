@@ -66,3 +66,5 @@ jobs:
       AZURE_CLIENT_ID: ''
       AZURE_SUBSCRIPTION_ID: ''
       AZURE_TENANT_ID: ''
+      IBMCLOUD_API_KEY: ''
+      IBMCLOUD_ACCOUNT_ID: ''
