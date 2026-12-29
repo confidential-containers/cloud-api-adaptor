@@ -120,7 +120,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v2 v2.2.1 // indirect
 	github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 // indirect
 	github.com/IBM-Cloud/power-go-client v1.18.0 // indirect
-	github.com/IBM/go-sdk-core/v5 v5.25.4 // indirect
+	github.com/IBM/go-sdk-core/v5 v5.25.5 // indirect
 	github.com/IBM/platform-services-go-sdk v0.103.6 // indirect
 	github.com/IBM/vpc-go-sdk v0.93.0 // indirect
 	github.com/avast/retry-go/v4 v4.7.0 // indirect
