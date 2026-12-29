@@ -66,8 +66,6 @@ FROM builder AS podvm_binaries_builder
 ARG CLOUD_PROVIDER
 ARG GUEST_COMPONENTS_VERSION
 ARG GUEST_COMPONENTS_REPO
-# By default AA will be built with the `all-attesters` feature,
-# which doesn't compile on ubuntu.
 ARG TEE_PLATFORM=none
 # If not provided, uses system architecture
 ARG ARCH
