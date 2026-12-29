@@ -39,12 +39,13 @@ RUN CC=gcc CGO_ENABLED=${CGO_ENABLED} GOOS=${TARGETOS:-linux} GOARCH=${TARGETARC
 FROM --platform=$TARGETPLATFORM debian@sha256:3a39a0592364683e6bab97937b72cad5a8fa6dcbbee90edb3bb48c7f8e94f258
 ARG CGO_ENABLED=1
 
-RUN if [ "$CGO_ENABLED" = 1 ] ; then \
-    apt-get update && \
-    apt-get install -y libvirt0 openssh-client && \
+RUN apt-get update && \
+    apt-get install -y ca-certificates && \
+    if [ "$CGO_ENABLED" = 1 ] ; then \
+        apt-get install -y libvirt0 openssh-client; \
+    fi && \
     apt-get clean && \
-    rm -rf /var/lib/apt/lists/*; \
-    fi
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /
 COPY --from=builder /work/peerpod-ctrl/manager .
 

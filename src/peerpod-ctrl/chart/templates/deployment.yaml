@@ -1,3 +1,10 @@
+{{- $gcpWif := and .Values.gcp .Values.gcp.workloadIdentityFederation .Values.gcp.workloadIdentityFederation.enable }}
+{{- if $gcpWif }}
+{{- /* An empty audience produces a projected token GCP STS cannot validate. */ -}}
+{{- if not .Values.gcp.workloadIdentityFederation.workloadPool }}
+{{- fail "gcp.workloadIdentityFederation.workloadPool is required when gcp.workloadIdentityFederation.enable is true" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -100,6 +107,11 @@ spec:
         - mountPath: /root/.ssh/
           name: ssh
           readOnly: true
+{{- if $gcpWif }}
+        - mountPath: /var/run/secrets/tokens/gcp-ksa
+          name: gcp-wif-token
+          readOnly: true
+{{- end }}
       securityContext:
         runAsNonRoot: false
       serviceAccountName: {{ .Values.namePrefix }}controller-manager
@@ -110,3 +122,13 @@ spec:
           defaultMode: 384
           optional: true
           secretName: ssh-key-secret
+{{- if $gcpWif }}
+      - name: gcp-wif-token
+        projected:
+          defaultMode: 420
+          sources:
+          - serviceAccountToken:
+              audience: "{{ .Values.gcp.workloadIdentityFederation.workloadPool }}"
+              expirationSeconds: 3600
+              path: token
+{{- end }}
